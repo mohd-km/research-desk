@@ -1,8 +1,10 @@
-# Research Desk
+# Deep Research Report Desk
 
-> **Open-source edition:** This is a standalone open-source version adapted from the private system I run daily. My personal setup is more complex and wired into private accounts and custom automations, so I stripped out the private layers and packaged the core functionality here so anyone can run it on their own machine.
+A workspace for reading research reports with inline charts, asking follow-up questions and revising or exporting reports.
 
-Research Desk turns questions into structured reports. Use the New tab to choose topics, depth and format. The Library keeps reports in a local JSON store. Open a report to ask follow-up questions, revise it, download Markdown or print a PDF. Charts can appear as inline SVG when the evidence supports them.
+The standalone edition grew out of the research workspace in the [Digital Brain project](https://brain.mohammed-km.in).
+
+[Try the demo](https://desk.mohammed-km.in) · [Mohammed KM Projects](https://www.mohammed-km.in/projects)
 
 ## Try it
 
