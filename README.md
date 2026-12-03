@@ -1,6 +1,6 @@
 # Research Desk
 
-> This is a research workspace I built and have been using while running deep-research agents for my own reading and notes. I decided to clean it up and open source a standalone version now so other people can use it too.
+> **Open-source edition:** This is a standalone open-source version adapted from the private system I run daily. My personal setup is more complex and wired into private accounts and custom automations, so I stripped out the private layers and packaged the core functionality here so anyone can run it on their own machine.
 
 Research Desk turns questions into structured reports. Use the New tab to choose topics, depth and format. The Library keeps reports in a local JSON store. Open a report to ask follow-up questions, revise it, download Markdown or print a PDF. Charts can appear as inline SVG when the evidence supports them.
 
