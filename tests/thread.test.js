@@ -1,0 +1,54 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { completeReportQuestion } from '../server/engine.js';
+import { replyContext, threadEntries } from '../server/thread.js';
+
+test('a reply follows the selected message and its ancestors across legacy and new exchanges', () => {
+  const entries = threadEntries({ thread: [
+    { message: 'First question', answer: 'First answer' },
+    { id: 'unrelated', message: 'Separate question', answer: 'Separate answer' },
+    { id: 'reply', replyTo: 'legacy-0:assistant', message: 'Follow-up', answer: 'More detail' },
+    { id: 'branch', replyTo: 'legacy-0:user', message: 'Other follow-up', answer: 'Other detail' },
+  ] });
+  assert.deepEqual(replyContext(entries, null), []);
+  assert.deepEqual(replyContext(entries, 'reply:assistant').map(item => item.text),
+    ['First question', 'First answer', 'Follow-up', 'More detail']);
+  assert.deepEqual(replyContext(entries, 'branch:user').map(item => item.text),
+    ['First question', 'Other follow-up']);
+  assert.throws(() => replyContext([], 'legacy-0:user'), /no longer available/);
+});
+
+test('Gemini receives report Q&A without tools and can defer to an agent', async t => {
+  const savedKey = process.env.GEMINI_API_KEY;
+  const savedModel = process.env.GEMINI_QA_MODEL;
+  process.env.GEMINI_API_KEY = 'test-key';
+  process.env.GEMINI_QA_MODEL = 'test-model';
+  t.after(() => {
+    if (savedKey === undefined) delete process.env.GEMINI_API_KEY;
+    else process.env.GEMINI_API_KEY = savedKey;
+    if (savedModel === undefined) delete process.env.GEMINI_QA_MODEL;
+    else process.env.GEMINI_QA_MODEL = savedModel;
+  });
+
+  const replies = [
+    { route: 'answer', answer: ' The report gives two reasons. ' },
+    { route: 'agent', answer: '' },
+  ];
+  const fetch = t.mock.method(globalThis, 'fetch', async () => {
+    const reply = replies.shift();
+    return reply ? Response.json({ candidates: [{ content: { parts: [
+      { thought: true, text: 'Internal reasoning' },
+      { text: JSON.stringify(reply) },
+    ] } }] }) : new Response('', { status: 503 });
+  });
+  const input = JSON.stringify({ report: 'Sample report', conversation: [], request: 'Why?' });
+  assert.equal(await completeReportQuestion('Keep it short.', input), 'The report gives two reasons.');
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, 'https://generativelanguage.googleapis.com/v1beta/models/test-model:generateContent');
+  assert.equal(options.headers['x-goog-api-key'], 'test-key');
+  const body = JSON.parse(options.body);
+  assert.equal(body.contents[0].parts[0].text, input);
+  assert.equal(body.tools, undefined);
+  assert.equal(await completeReportQuestion('Keep it short.', input), null);
+  assert.equal(await completeReportQuestion('Keep it short.', input), null);
+});

@@ -12,6 +12,12 @@ Install dependencies, then run `npm run demo`. Demo mode uses fictional sample r
 
 The app listens on loopback and has no built-in sign-in. Keep it private. Do not expose it directly to the internet. Your `.env` and `data/` stay on your machine and are ignored by Git.
 
+## Report Q&A and history
+
+Open a report and choose **Ask**, **Research with tools**, or **Modify in place**. **History** opens the full conversation. Reply to either side of an exchange to quote it and carry its context forward. Sending without a quote starts fresh. Tap the trash icon twice to clear the conversation and keep the report, including any applied edits.
+
+With a server-side `GEMINI_API_KEY`, Ask sends the current report, question, and any quoted thread to the Gemini API for a short answer. Set `GEMINI_QA_MODEL` to override the default Flash-Lite model. Requests that need tools, edits, or a fallback go to the configured CLI agents in provider order. If the order has no CLI, the fallback is the Gemini CLI. The public demo uses sample responses.
+
 ## Providers and failover
 
 Set `PROVIDER_ORDER` in `.env` to a comma-separated list such as `claude,codex,gemini,openai,ollama`. The app tries each in order until one succeeds. A rate-limited provider is skipped until its cooldown expires, using the provider's retry time when supplied. Cooldowns last for the running process. Set the API keys in `.env` for the providers you want to use, or sign in to a coding CLI first. Gemini uses its API if `GEMINI_API_KEY` is set and its CLI otherwise. Use `gemini-cli` to select the CLI explicitly. `anthropic` selects the Anthropic API; `claude` selects its CLI. Ollama must be running locally. Optional `FAST_MODEL` and `THINK_MODEL` override the default models.
