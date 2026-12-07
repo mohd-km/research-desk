@@ -1,5 +1,8 @@
-import {marked} from 'marked';import DOMPurify from 'dompurify';import './style.css';
+import {marked} from 'marked';import DOMPurify from 'dompurify';import {enableTabSwipe} from './tab-swipe.js';import './style.css';
 const root=document.querySelector('#app');let reports=[],active=null,tab='new',topics=JSON.parse(localStorage.getItem('topics')||'[]'),theme=localStorage.getItem('theme')||'light';document.documentElement.dataset.theme=theme;
+const followDrafts=new Map();
+function fitResearchDock(){const vv=window.visualViewport;document.documentElement.style.setProperty('--research-keyboard-inset',`${vv?Math.max(0,window.innerHeight-vv.height-vv.offsetTop):0}px`)}
+window.visualViewport?.addEventListener('resize',fitResearchDock);window.visualViewport?.addEventListener('scroll',fitResearchDock);window.addEventListener('resize',fitResearchDock);fitResearchDock();
 const icon=(name)=>`<svg viewBox="0 0 24 24" aria-hidden="true">${({pin:'<path d="M9 3h6l-1 5 4 4v2H6v-2l4-4zM12 14v7"/>',trash:'<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',read:'<path d="M5 12h14m-6-6 6 6-6 6"/>'})[name]}</svg>`;
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 async function api(url,options={}){const r=await fetch(url,{headers:{'Content-Type':'application/json'},...options,signal:AbortSignal.timeout(130000)});if(!r.ok){let d={};try{d=await r.json()}catch{}throw Error(d.error||`Request failed (${r.status})`)}return r.status===204?null:r.json()}
@@ -72,6 +75,11 @@ function reader() {
   const send = form.querySelector('[type=submit]');
   const status = $('#thread-status');
   const endpoint = `/api/reports/${report.id}/thread`;
+  input.value = followDrafts.get(report.id) || '';
+  input.addEventListener('input', () => {
+    if (input.value) followDrafts.set(report.id, input.value);
+    else followDrafts.delete(report.id);
+  });
   let replyTo = null;
   let messages = new Map();
   let confirmClear = false;
@@ -198,6 +206,7 @@ function reader() {
       const body = JSON.stringify({ mode: form.elements.mode.value, message: input.value, replyTo });
       updateReport(await api(endpoint, { method: 'POST', body }));
       input.value = '';
+      followDrafts.delete(report.id);
       setReply(null);
       status.textContent = '';
       if (form.isConnected && !dialog.open) open.click();
@@ -217,4 +226,4 @@ async function refresh() {
     if (!before || !after || before.status !== after.status) render();
   } catch (error) { flash(error); }
 }
-window.addEventListener('error',e=>flash(e.error||e.message));window.addEventListener('unhandledrejection',e=>flash(e.reason));render();refresh();setInterval(()=>{if(reports.some(r=>r.status==='researching'))refresh()},3000);if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+window.addEventListener('error',e=>flash(e.error||e.message));window.addEventListener('unhandledrejection',e=>flash(e.reason));render();refresh();enableTabSwipe({panel:'main',tabs:'nav button[data-tab]',active:'.selected',canSwipe:()=>!active});setInterval(()=>{if(reports.some(r=>r.status==='researching'))refresh()},3000);if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
