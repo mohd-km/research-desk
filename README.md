@@ -16,7 +16,7 @@ The app listens on loopback and has no built-in sign-in. Keep it private. Do not
 
 Open a report and choose **Ask**, **Research with tools**, or **Modify in place**. **History** opens the full conversation. Reply to either side of an exchange to quote it and carry its context forward. Sending without a quote starts fresh. Tap the trash icon twice to clear the conversation and keep the report, including any applied edits.
 
-On phones, swipe horizontally between **New research** and **Library**. The top header stays pinned while scrolling, and the report Q&A bar adjusts above the on-screen keyboard and keeps unsent follow-up drafts per report.
+On phones, swipe horizontally between **New research** and **Library**. The top header stays pinned while scrolling, and the report Q&A bar adjusts above the on-screen keyboard and keeps unsent follow-up drafts per report. When you delete a report from the Library, a confirmation shows its title before you commit.
 
 With a server-side `GEMINI_API_KEY`, Ask sends the current report, question, and any quoted thread to the Gemini API for a short answer. Set `GEMINI_QA_MODEL` to override the default Flash-Lite model. Requests that need tools, edits, or a fallback go to the configured CLI agents in provider order. If the order has no CLI, the fallback is the Gemini CLI. The public demo uses sample responses.
 

@@ -73,3 +73,14 @@
   .thread-bar select { max-width: none; }
 }
 @media print { .history-dialog { display: none !important; } }
+
+#delete-report-dialog { width: min(440px, calc(100% - 32px)); }
+#delete-report-dialog h2 { margin-top: 0; }
+#delete-report-message { overflow-wrap: anywhere; }
+.delete-report-actions { display: flex; justify-content: flex-end; gap: 8px; }
+.delete-report-actions button { min-height: 44px; }
+.delete-report-actions .delete-report-button { background: #b91c1c; border-color: #b91c1c; color: white; }
+@media (max-width: 600px) {
+  #new-form :is(.chip button, #possible) { min-height: 44px; }
+  #modal .suggestion { min-height: 44px; }
+}
