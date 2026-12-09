@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { completeReportQuestion } from '../server/engine.js';
-import { replyContext, threadEntries } from '../server/thread.js';
+import { answerThread, cleanAttachments, latestEntry, replyContext, threadEntries } from '../server/thread.js';
 
 test('a reply follows the selected message and its ancestors across legacy and new exchanges', () => {
   const entries = threadEntries({ thread: [
@@ -51,4 +51,21 @@ test('Gemini receives report Q&A without tools and can defer to an agent', async
   assert.equal(body.tools, undefined);
   assert.equal(await completeReportQuestion('Keep it short.', input), null);
   assert.equal(await completeReportQuestion('Keep it short.', input), null);
+});
+
+
+test('demo thread answers cover ordinary, draft, attachment and modify paths', async () => {
+  const base = { mode: 'ask', message: 'Why?', context: [], report: 'Report', demo: true };
+  assert.match(await answerThread(base), /sample answer/i);
+  assert.match(await answerThread({ ...base, draft: true }), /brainstorm/i);
+  assert.match(await answerThread({ ...base, attachments: [{ name: 'notes.txt', text: 'notes' }] }), /notes.txt/);
+  assert.match(await answerThread({ ...base, mode: 'modify' }), /Demo revision/);
+});
+
+test('attachments and latest-entry checks reject invalid changes', () => {
+  assert.deepEqual(cleanAttachments([{ name: ' notes.txt ', text: 'hello' }]), [{ name: 'notes.txt', text: 'hello' }]);
+  assert.throws(() => cleanAttachments(Array(5).fill({ name: 'x', text: '' })), /up to 4/);
+  assert.throws(() => cleanAttachments([{ name: 'x', text: 'x'.repeat(200001) }]), /too large/);
+  assert.equal(latestEntry([{ id: 'a' }, { id: 'b' }], 'b').id, 'b');
+  assert.throws(() => latestEntry([{ id: 'a' }, { id: 'b' }], 'a'), /latest/);
 });
