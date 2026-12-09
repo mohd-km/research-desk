@@ -1,263 +1,840 @@
-import {marked} from 'marked';import DOMPurify from 'dompurify';import {enableTabSwipe} from './tab-swipe.js';import './style.css';
-const root=document.querySelector('#app');let reports=[],active=null,tab='new',topics=JSON.parse(localStorage.getItem('topics')||'[]'),theme=localStorage.getItem('theme')||'light';document.documentElement.dataset.theme=theme;
-const followDrafts=new Map();
-function fitResearchDock(){const vv=window.visualViewport;document.documentElement.style.setProperty('--research-keyboard-inset',`${vv?Math.max(0,window.innerHeight-vv.height-vv.offsetTop):0}px`)}
-window.visualViewport?.addEventListener('resize',fitResearchDock);window.visualViewport?.addEventListener('scroll',fitResearchDock);window.addEventListener('resize',fitResearchDock);fitResearchDock();
-const icon=(name)=>`<svg viewBox="0 0 24 24" aria-hidden="true">${({pin:'<path d="M9 3h6l-1 5 4 4v2H6v-2l4-4zM12 14v7"/>',trash:'<path d="M4 7h16M9 7V4h6v3m3 0-1 13H7L6 7m4 4v5m4-5v5"/>',read:'<path d="M5 12h14m-6-6 6 6-6 6"/>'})[name]}</svg>`;
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(url,options={}){const r=await fetch(url,{headers:{'Content-Type':'application/json'},...options,signal:AbortSignal.timeout(130000)});if(!r.ok){let d={};try{d=await r.json()}catch{}throw Error(d.error||`Request failed (${r.status})`)}return r.status===204?null:r.json()}
-const relative=t=>{const n=Math.max(0,Math.floor((Date.now()-t)/60000));return n<1?'just now':n<60?`${n} min ago`:n<1440?`${Math.floor(n/60)} hr ago`:`${Math.floor(n/1440)} days ago`};
-function shell(content){root.innerHTML=`<header><div class="brand"><span class="mark">✳</span><div><strong>Deep Research Desk</strong><small>Think clearly, go deeper.</small></div></div><button id="theme" class="subtle" aria-label="Toggle color theme">${theme==='light'?'Dark':'Light'} mode</button></header><main><nav aria-label="Workspace"><button data-tab="new" class="${tab==='new'?'selected':''}">New research</button><button data-tab="library" class="${tab==='library'?'selected':''}">Library</button></nav><div id="notice" role="status"></div>${content}</main>`;document.querySelector('#theme').onclick=()=>{theme=theme==='light'?'dark':'light';localStorage.setItem('theme',theme);document.documentElement.dataset.theme=theme;render()};document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{tab=b.dataset.tab;active=null;render()})}
-function flash(e){let n=document.querySelector('#notice');if(n)n.textContent=e.message||String(e)}
-function chips(){return topics.map((t,i)=>`<span class="chip"><button type="button" data-edit="${i}" aria-label="Edit ${esc(t)}">${esc(t)}</button> <button data-remove="${i}" aria-label="Remove ${esc(t)}">×</button></span>`).join('')}
-function bindEdits(){document.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>{const i=+b.dataset.edit,value=prompt('Edit topic',topics[i]);if(value!==null && value.trim()){topics[i]=value.trim();localStorage.setItem('topics',JSON.stringify(topics));document.querySelector('.chips').innerHTML=chips();bindEdits();bindRemovals()}})}
-function bindRemovals(){document.querySelectorAll('[data-remove]').forEach(b=>b.onclick=()=>{topics.splice(+b.dataset.remove,1);localStorage.setItem('topics',JSON.stringify(topics));document.querySelector('.chips').innerHTML=chips();bindEdits();bindRemovals()})}
-function render(){if(active){reader();return}if(tab==='new'){shell(`<section class="intro"><p class="eyebrow">A PLACE FOR CURIOSITY</p><h1>What would you like<br>to understand?</h1><p>Turn a question into a thoughtful, structured report.</p></section><form id="new-form" class="panel"><label for="prompt">Research question</label><textarea id="prompt" required maxlength="10000" placeholder="Explore a question, idea, or emerging trend…"></textarea><div class="options"><label>Depth<select name="depth"><option value="brief">Brief</option><option value="deep">Deep</option></select></label><label>Format<select name="format"><option value="text">Text</option><option value="charts">Text + inline SVG charts</option></select></label><label>Model tier<select name="tier"><option value="auto">Auto</option><option value="fast">Fast</option><option value="think">Think</option></select></label></div><div class="topic-head"><label for="topic">Topics</label><button type="button" class="text-button" id="possible">Possible topics</button></div><div class="chips">${chips()}</div><div class="topic-input"><input id="topic" placeholder="Add a topic"><button type="button" id="add-topic">Add</button></div><button class="primary" type="submit">Start research <span>→</span></button></form><dialog id="modal"><div class="modal-head"><h2>Possible topics</h2><button id="close" aria-label="Close">×</button></div><p>Choose an idea or add your own.</p><div id="suggestions">${[...new Set([...topics,'Climate and energy','Technology trends','Business models','Health and wellbeing','Learning and education'])].map(t=>`<button type="button" class="suggestion" data-topic="${esc(t)}">+ ${esc(t)}</button>`).join('')}</div></dialog>`);bindEdits();bindRemovals();document.querySelector('#add-topic').onclick=()=>{const el=document.querySelector('#topic');addTopic(el.value);el.value=''};document.querySelector('#possible').onclick=()=>document.querySelector('#modal').showModal();document.querySelector('#close').onclick=()=>document.querySelector('#modal').close();document.querySelectorAll('[data-topic]').forEach(b=>b.onclick=()=>{addTopic(b.dataset.topic)});document.querySelector('#new-form').onsubmit=async e=>{e.preventDefault();const f=e.currentTarget,button=f.querySelector('[type=submit]');button.disabled=true;try{await api('/api/reports',{method:'POST',body:JSON.stringify({prompt:f.prompt.value,topics,depth:f.depth.value,charts:f.format.value==='charts',tier:f.tier.value})});tab='library';await refresh()}catch(err){flash(err);button.disabled=false}}}else{shell(`<section class="intro"><p class="eyebrow">YOUR COLLECTION</p><h1>Library</h1><p>Your research, ready whenever you are.</p></section><div class="cards">${reports.length?reports.map(r=>`<article class="card"><div class="card-top"><span class="status ${esc(r.status)}">${esc(r.status)}</span><span>${relative(r.updatedAt)}</span></div><h2><button class="open" data-open="${r.id}">${esc(r.title)}</button></h2><div class="card-actions"><button data-pin="${r.id}" aria-label="${r.pinned?'Unpin':'Pin'}" title="${r.pinned?'Unpin':'Pin'}">${icon('pin')}</button><button data-delete="${r.id}" aria-label="Delete" title="Delete">${icon('trash')}</button><button data-open="${r.id}" aria-label="Read" title="Read">${icon('read')}</button></div></article>`).join(''):'<div class="panel empty">Your library is empty. Start with a question.</div>'}</div>`);document.querySelectorAll('[data-open]').forEach(b=>b.onclick=()=>{active=b.dataset.open;render()});document.querySelectorAll('[data-pin]').forEach(b=>b.onclick=async()=>{try{let r=reports.find(x=>x.id===b.dataset.pin);await api(`/api/reports/${r.id}`,{method:'PATCH',body:JSON.stringify({pinned:!r.pinned})});await refresh()}catch(e){flash(e)}});document.querySelectorAll('[data-delete]').forEach(button => {
-  button.onclick = () => confirmReportDeletion(button.dataset.delete);
-});
-}}
+import { marked } from 'marked';
+import DOMPurify from 'dompurify';
+import {
+  checkAttachments,
+  relativeTime,
+  sectionsOf,
+  splitEvidence,
+  summaryOf,
+  titleOf,
+  topicColor,
+  topicOf,
+  topicsOf,
+  visibleReports,
+} from './view-model.js';
+import './style.css';
 
-function confirmReportDeletion(id) {
-  const report = reports.find(entry => entry.id === id);
-  if (!report || document.getElementById('delete-report-dialog')) return;
+const root = document.querySelector('#app');
+let reports = [];
+let activeId = null;
+let statusFilter = 'all';
+let topicFilter = 'all';
+let searchQuery = '';
+let sortMode = 'updated';
+let theme = localStorage.getItem('theme') || 'light';
+document.documentElement.dataset.theme = theme;
 
+const followDrafts = new Map();
+
+function fitResearchDock() {
+  const vv = window.visualViewport;
+  const inset = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
+  document.documentElement.style.setProperty('--research-keyboard-inset', `${inset}px`);
+}
+window.visualViewport?.addEventListener('resize', fitResearchDock);
+window.visualViewport?.addEventListener('scroll', fitResearchDock);
+window.addEventListener('resize', fitResearchDock);
+fitResearchDock();
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+const ICONS = {
+  plus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>',
+  read: '<svg viewBox="0 0 24 24"><path d="M5 12h14m-6-6 6 6-6 6"/></svg>',
+  pin: '<svg viewBox="0 0 24 24"><path d="M9 3h6l-1 5 4 4v2H6v-2l4-4zM12 14v7"/></svg>',
+  download: '<svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
+  more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>',
+  back: '<svg viewBox="0 0 24 24"><path d="M19 12H5m6 6-6-6 6-6"/></svg>',
+  bulb: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>',
+  clip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>',
+  history: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
+};
+
+async function api(url, options = {}) {
+  const r = await fetch(url, {
+    headers: { 'Content-Type': 'application/json' },
+    ...options,
+    signal: AbortSignal.timeout(130000),
+  });
+  if (!r.ok) {
+    let d = {};
+    try { d = await r.json(); } catch {}
+    throw Error(d.error || `Request failed (${r.status})`);
+  }
+  return r.status === 204 ? null : r.json();
+}
+
+function flash(msg) {
+  const el = document.querySelector('#notice');
+  if (el) el.textContent = typeof msg === 'string' ? msg : (msg?.message || String(msg));
+}
+
+function downloadMarkdown(report) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([report.body || ''], { type: 'text/markdown' }));
+  link.download = `${titleOf(report).toLowerCase().replace(/[^a-z0-9]+/g, '-').slice(0, 50) || 'report'}.md`;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+}
+
+function confirmAction({ title, message, confirmLabel = 'Confirm', danger = false, onConfirm }) {
+  const existing = document.getElementById('confirm-action-dialog');
+  if (existing) existing.remove();
   const dialog = document.createElement('dialog');
-  dialog.id = 'delete-report-dialog';
-  dialog.setAttribute('aria-labelledby', 'delete-report-title');
-  dialog.setAttribute('aria-describedby', 'delete-report-message');
-  dialog.innerHTML = `<form method="dialog">
-    <h2 id="delete-report-title">Delete report?</h2>
-    <p id="delete-report-message">Delete “${esc(report.title)}”? This cannot be undone.</p>
-    <div class="delete-report-actions">
-      <button value="cancel" autofocus>Cancel</button>
-      <button value="delete" class="delete-report-button">Delete</button>
+  dialog.id = 'confirm-action-dialog';
+  dialog.className = 'modal';
+  dialog.innerHTML = `
+    <div class="modal-head">
+      <h2>${esc(title)}</h2>
+      <button type="button" class="close-red-btn" data-cancel aria-label="Close">×</button>
     </div>
-  </form>`;
-  dialog.addEventListener('close', async () => {
-    dialog.remove();
-    if (dialog.returnValue !== 'delete') return;
-    try {
-      await api(`/api/reports/${encodeURIComponent(id)}`, { method: 'DELETE' });
-      await refresh();
-    } catch (error) {
-      flash(error);
-    }
-  }, { once: true });
+    <div class="modal-body">
+      <p style="margin:0;color:var(--ink-muted)">${esc(message)}</p>
+      <div class="modal-actions">
+        <button type="button" class="btn-secondary" data-cancel>Cancel</button>
+        <button type="button" class="${danger ? 'btn-danger' : 'btn-primary'}" data-confirm>${esc(confirmLabel)}</button>
+      </div>
+    </div>
+  `;
+  dialog.querySelectorAll('[data-cancel]').forEach(b => b.addEventListener('click', () => dialog.close()));
+  dialog.querySelector('[data-confirm]').addEventListener('click', async () => {
+    dialog.close();
+    try { await onConfirm(); } catch (err) { flash(err); }
+  });
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
   document.body.append(dialog);
   dialog.showModal();
 }
 
-function addTopic(t){t=t.trim();if(t&&!topics.includes(t)){topics.push(t);localStorage.setItem('topics',JSON.stringify(topics));const el=document.querySelector('.chips');if(el)el.innerHTML=chips();bindEdits();bindRemovals()}}
-function reader() {
-  let report = reports.find(item => item.id === active);
-  if (!report) { active = null; render(); return; }
-  const ready = report.status === 'ready';
-  const renderMarkdown = body => DOMPurify.sanitize(marked.parse(body || 'Your report is being prepared.'), {
+function openNewReportModal() {
+  const existing = document.getElementById('new-report-dialog');
+  if (existing) existing.remove();
+
+  let depth = 'brief';
+  let attachments = [];
+
+  const dialog = document.createElement('dialog');
+  dialog.id = 'new-report-dialog';
+  dialog.className = 'modal';
+  dialog.innerHTML = `
+    <div class="modal-head">
+      <h2>New report</h2>
+      <div class="modal-head-btns">
+        <button type="button" class="brainstorm-btn" id="new-brainstorm-btn" title="Brainstorm as draft first" aria-label="Brainstorm as draft">${ICONS.bulb}</button>
+        <button type="button" class="close-red-btn" id="new-close-btn" aria-label="Close">×</button>
+      </div>
+    </div>
+    <form class="modal-body" id="new-report-form">
+      <textarea class="modal-textarea" id="new-prompt" required maxlength="10000" placeholder="What would you like to understand? Paste a question, thesis, or brief..."></textarea>
+      <div class="ie-attach-row" id="new-attach-row" hidden></div>
+      <div class="modal-controls-row">
+        <div class="modal-left-controls">
+          <input type="file" id="new-file-input" accept=".txt,.md,.csv,.json,text/*" multiple hidden />
+          <button type="button" class="sq-btn" id="new-attach-btn" title="Attach reference text files" aria-label="Attach files">${ICONS.clip}</button>
+          <div class="seg-toggle" role="group" aria-label="Depth">
+            <button type="button" data-depth="brief" class="is-active">Brief</button>
+            <button type="button" data-depth="deep">Deep</button>
+          </div>
+          <select id="new-tier" class="modal-select" aria-label="Model tier">
+            <option value="auto" selected>Auto</option>
+            <option value="fast">Fast</option>
+            <option value="think">Think</option>
+          </select>
+          <input type="text" id="new-topic" class="topic-inline-input" placeholder="topic (optional)" maxlength="40" />
+        </div>
+        <button type="submit" class="btn-primary" id="new-generate-btn">Generate</button>
+      </div>
+    </form>
+  `;
+
+  function renderAttachments() {
+    const row = dialog.querySelector('#new-attach-row');
+    row.hidden = !attachments.length;
+    row.innerHTML = attachments.map((f, idx) => `
+      <span class="ie-attach-chip"><span>${esc(f.name)}</span><button type="button" data-rm="${idx}" aria-label="Remove">×</button></span>
+    `).join('');
+    row.querySelectorAll('[data-rm]').forEach(b => b.addEventListener('click', () => {
+      attachments.splice(Number(b.dataset.rm), 1);
+      renderAttachments();
+    }));
+  }
+
+  dialog.querySelector('#new-close-btn').addEventListener('click', () => dialog.close());
+  dialog.querySelectorAll('[data-depth]').forEach(btn => btn.addEventListener('click', () => {
+    depth = btn.dataset.depth;
+    dialog.querySelectorAll('[data-depth]').forEach(b => b.classList.toggle('is-active', b === btn));
+  }));
+  dialog.querySelector('#new-attach-btn').addEventListener('click', () => dialog.querySelector('#new-file-input').click());
+  dialog.querySelector('#new-file-input').addEventListener('change', async (e) => {
+    const picked = Array.from(e.target.files || []);
+    const err = checkAttachments([...attachments.map(a => ({ name: a.name, size: a.text.length })), ...picked]);
+    if (err) { flash(err); e.target.value = ''; return; }
+    for (const file of picked) {
+      const text = await file.text();
+      attachments.push({ name: file.name, text });
+    }
+    e.target.value = '';
+    renderAttachments();
+  });
+
+  async function submitNew(asDraft) {
+    const prompt = dialog.querySelector('#new-prompt').value.trim();
+    if (!prompt) { dialog.querySelector('#new-prompt').focus(); return; }
+    const topic = dialog.querySelector('#new-topic').value.trim().toLowerCase();
+    const tier = dialog.querySelector('#new-tier').value;
+    const btn = dialog.querySelector('#new-generate-btn');
+    btn.disabled = true;
+    try {
+      const created = await api('/api/reports', {
+        method: 'POST',
+        body: JSON.stringify({
+          prompt,
+          topic,
+          topics: topic ? [topic] : [],
+          depth,
+          charts: true,
+          tier,
+          draft: asDraft,
+          attachments,
+        }),
+      });
+      dialog.close();
+      if (asDraft) {
+        statusFilter = 'draft';
+        await refresh();
+        activeId = created.id;
+        render();
+      } else {
+        statusFilter = 'all';
+        await refresh();
+      }
+    } catch (err) {
+      flash(err);
+      btn.disabled = false;
+    }
+  }
+
+  dialog.querySelector('#new-brainstorm-btn').addEventListener('click', () => submitNew(true));
+  dialog.querySelector('#new-report-form').addEventListener('submit', (e) => {
+    e.preventDefault();
+    submitNew(false);
+  });
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+  dialog.querySelector('#new-prompt').focus();
+}
+
+function renderMarkdownWithIds(markdown) {
+  const sections = sectionsOf(markdown);
+  let idx = 0;
+  const html = DOMPurify.sanitize(marked.parse(markdown || 'Your report is being prepared.'), {
     USE_PROFILES: { html: true, svg: true, svgFilters: false },
   });
-  shell(`
-    <div class="reader-toolbar">
-      <button id="back">← Library</button>
-      <div><button id="download">Download Markdown</button><button id="print">Print / Save PDF</button></div>
-    </div>
-    <article class="panel report">
-      <div class="card-top"><span class="status">${esc(report.status)}</span><span id="report-updated">Updated ${relative(report.updatedAt)}</span></div>
-      <div class="markdown" id="report-body">${renderMarkdown(report.body)}</div>
-    </article>
-    <div id="report-dock">
-      <form id="thread" class="thread-bar" aria-label="Report Q&amp;A and edits">
-        <div id="reply-preview" class="reply-preview" hidden>
-          <div><strong>Replying to <span></span></strong><div></div></div>
-          <button type="button" aria-label="Cancel reply">×</button>
-        </div>
-        <div class="thread-actions">
-          <select name="mode" aria-label="Action" ${ready ? '' : 'disabled'}>
-            <option value="ask">Ask</option>
-            <option value="research">Research with tools</option>
-            <option value="modify">Modify in place</option>
-          </select>
-          <button type="button" id="open-history">History</button>
-        </div>
-        <input name="message" aria-label="Message" required maxlength="10000"
-          placeholder="Ask a question or describe a change…" ${ready ? '' : 'disabled'}>
-        <button class="primary" type="submit" ${ready ? '' : 'disabled'}>Send</button>
-        <p id="thread-status" role="status"></p>
-      </form>
-    </div>
-    <dialog id="history" class="history-dialog" aria-labelledby="history-title">
-      <div class="history-head">
-        <h2 id="history-title">History</h2>
-        <div>
-          <button id="clear-history" type="button" aria-label="Clear history" title="Clear history">${icon('trash')}</button>
-          <button id="close-history" type="button" autofocus>Close</button>
+  const tmp = document.createElement('div');
+  tmp.innerHTML = html;
+  tmp.querySelectorAll('h2').forEach(h => {
+    if (sections[idx]) h.id = sections[idx].id;
+    idx++;
+  });
+  return tmp.innerHTML;
+}
+
+function renderReportsView() {
+  const visible = visibleReports(reports, { status: statusFilter, topic: topicFilter, query: searchQuery, sort: sortMode });
+  const nonDraftCount = reports.filter(r => !r.draft).length;
+  const draftCount = reports.filter(r => r.draft).length;
+  const topics = topicsOf(reports);
+
+  root.innerHTML = `
+    <header class="app-topbar">
+      <div class="app-topbar-inner">
+        <button type="button" class="brand" id="brand-home">
+          <span class="brand-mark">✳</span>
+          <div><strong>Deep Research Desk</strong><small>Think clearly, go deeper.</small></div>
+        </button>
+        <div class="topbar-right">
+          <button id="theme" class="theme-btn" type="button" aria-label="Toggle color theme">${theme === 'light' ? 'Dark' : 'Light'}</button>
         </div>
       </div>
-      <p id="clear-status" role="status"></p>
-      <div id="history-messages" class="history-messages" role="log" aria-label="Report conversation"></div>
-      <div id="history-dock"></div>
-    </dialog>`);
+    </header>
+    <main class="main-wrap">
+      <div id="notice" class="notice" role="status"></div>
+      <div class="reports-head">
+        <div class="reports-title-group">
+          <h1>Reports</h1>
+          <span class="count-badge" id="reports-count">${statusFilter === 'draft' ? draftCount : nonDraftCount}</span>
+        </div>
+        <button type="button" class="new-report-fab" id="open-new-report" title="New report" aria-label="New report">${ICONS.plus}</button>
+      </div>
 
-  const $ = selector => document.querySelector(selector);
-  const dialog = $('#history');
-  const form = $('#thread');
-  const list = $('#history-messages');
-  const clear = $('#clear-history');
-  const clearStatus = $('#clear-status');
-  const open = $('#open-history');
-  const preview = $('#reply-preview');
-  const input = form.elements.message;
-  const send = form.querySelector('[type=submit]');
-  const status = $('#thread-status');
-  const endpoint = `/api/reports/${report.id}/thread`;
+      <div class="toolbar-stack">
+        <div class="search-sort-row">
+          <input type="search" id="search-input" class="search-box" placeholder="Search reports, summaries, or topics..." value="${esc(searchQuery)}" aria-label="Search reports" />
+          <select id="sort-select" class="sort-select" aria-label="Sort reports">
+            <option value="updated" ${sortMode === 'updated' ? 'selected' : ''}>latest updated</option>
+            <option value="name" ${sortMode === 'name' ? 'selected' : ''}>name a-z</option>
+          </select>
+        </div>
+        <div class="filter-row" role="tablist" aria-label="Filter reports">
+          <button type="button" class="glow-pill ${statusFilter === 'all' ? 'is-active' : ''}" data-status="all">
+            <span class="glow-dot" style="--dot-color:#10b981"></span>all
+          </button>
+          <button type="button" class="glow-pill ${statusFilter === 'draft' ? 'is-active' : ''}" data-status="draft">
+            <span class="glow-dot" style="--dot-color:#f59e0b"></span>draft${draftCount ? ` (${draftCount})` : ''}
+          </button>
+          <button type="button" class="glow-pill ${statusFilter === 'pinned' ? 'is-active' : ''}" data-status="pinned">
+            <span class="glow-dot" style="--dot-color:#3b82f6"></span>pinned
+          </button>
+          <select id="topic-filter" class="topic-select-pill" aria-label="Filter by topic">
+            <option value="all" ${topicFilter === 'all' ? 'selected' : ''}>all topics</option>
+            ${topics.map(t => `<option value="${esc(t.name)}" ${topicFilter === t.name ? 'selected' : ''}>${esc(t.name)} (${t.count})</option>`).join('')}
+          </select>
+        </div>
+      </div>
+
+      <section class="cards-grid" id="cards-grid">
+        ${visible.length ? visible.map(r => {
+          const t = topicOf(r);
+          const color = topicColor(t);
+          return `
+            <article class="report-card">
+              <div class="card-meta-top">
+                <span class="topic-pill"><span class="glow-dot" style="--dot-color:${color}"></span>${esc(t)}</span>
+                <span class="updated-pill">Updated ${esc(relativeTime(r.updatedAt))}</span>
+              </div>
+              <button type="button" class="card-title-btn" data-open="${esc(r.id)}">${esc(titleOf(r))}</button>
+              <p class="card-summary">${esc(summaryOf(r))}</p>
+              <div class="card-footer">
+                <div class="card-icon-row">
+                  <button type="button" class="sq-btn" data-open="${esc(r.id)}" title="Read report" aria-label="Read report">${ICONS.read}</button>
+                  <button type="button" class="sq-btn ${r.pinned ? 'is-pinned' : ''}" data-pin="${esc(r.id)}" title="${r.pinned ? 'Unpin' : 'Pin'}" aria-label="${r.pinned ? 'Unpin' : 'Pin'}">${ICONS.pin}</button>
+                  <button type="button" class="sq-btn" data-dl="${esc(r.id)}" title="Download Markdown" aria-label="Download Markdown">${ICONS.download}</button>
+                </div>
+                <div class="more-wrap">
+                  <button type="button" class="sq-btn" data-more-btn="${esc(r.id)}" title="More actions" aria-label="More actions">${ICONS.more}</button>
+                  <div class="more-menu" data-more-menu="${esc(r.id)}" hidden>
+                    <button type="button" class="more-item" data-act="offline" data-id="${esc(r.id)}">Save offline / PDF</button>
+                    <button type="button" class="more-item" data-act="download" data-id="${esc(r.id)}">Download copy (.md)</button>
+                    <button type="button" class="more-item" data-act="toggle-draft" data-id="${esc(r.id)}">${r.draft ? 'Publish from draft' : 'Turn into draft'}</button>
+                    <button type="button" class="more-item is-danger" data-act="delete" data-id="${esc(r.id)}">Delete report</button>
+                  </div>
+                </div>
+              </div>
+            </article>
+          `;
+        }).join('') : `
+          <div class="empty-state">
+            <strong>${statusFilter === 'draft' ? 'No drafts yet' : 'No matching reports'}</strong>
+            ${statusFilter === 'draft' ? 'Tap + and use the Brainstorm lightbulb to start a draft brief.' : 'Try another filter or tap + to start a new research report.'}
+          </div>
+        `}
+      </section>
+    </main>
+  `;
+
+  document.querySelector('#theme').onclick = () => {
+    theme = theme === 'light' ? 'dark' : 'light';
+    localStorage.setItem('theme', theme);
+    document.documentElement.dataset.theme = theme;
+    render();
+  };
+  document.querySelector('#open-new-report').onclick = openNewReportModal;
+  document.querySelector('#search-input').oninput = (e) => {
+    searchQuery = e.target.value;
+    renderReportsView();
+    const el = document.querySelector('#search-input');
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  };
+  document.querySelector('#sort-select').onchange = (e) => { sortMode = e.target.value; render(); };
+  document.querySelector('#topic-filter').onchange = (e) => { topicFilter = e.target.value; render(); };
+  document.querySelectorAll('[data-status]').forEach(btn => btn.onclick = () => {
+    statusFilter = btn.dataset.status;
+    render();
+  });
+  document.querySelectorAll('[data-open]').forEach(btn => btn.onclick = () => {
+    activeId = btn.dataset.open;
+    render();
+  });
+  document.querySelectorAll('[data-pin]').forEach(btn => btn.onclick = async () => {
+    const r = reports.find(x => x.id === btn.dataset.pin);
+    if (!r) return;
+    try {
+      await api(`/api/reports/${encodeURIComponent(r.id)}`, { method: 'PATCH', body: JSON.stringify({ pinned: !r.pinned }) });
+      await refresh();
+    } catch (e) { flash(e); }
+  });
+  document.querySelectorAll('[data-dl]').forEach(btn => btn.onclick = () => {
+    const r = reports.find(x => x.id === btn.dataset.dl);
+    if (r) downloadMarkdown(r);
+  });
+
+  // Monochrome ... menus
+  document.querySelectorAll('[data-more-btn]').forEach(btn => btn.onclick = (e) => {
+    e.stopPropagation();
+    const id = btn.dataset.moreBtn;
+    document.querySelectorAll('[data-more-menu]').forEach(m => {
+      m.hidden = m.dataset.moreMenu === id ? !m.hidden : true;
+    });
+  });
+  document.querySelectorAll('.more-item').forEach(item => item.onclick = () => {
+    const id = item.dataset.id;
+    const r = reports.find(x => x.id === id);
+    if (!r) return;
+    document.querySelectorAll('[data-more-menu]').forEach(m => { m.hidden = true; });
+    handleReportAction(item.dataset.act, r);
+  });
+}
+
+function handleReportAction(act, report) {
+  if (act === 'download') {
+    downloadMarkdown(report);
+    return;
+  }
+  if (act === 'offline') {
+    confirmAction({
+      title: 'Save offline copy?',
+      message: `Open print / save PDF view for "${titleOf(report)}"?`,
+      confirmLabel: 'Save offline',
+      onConfirm: () => {
+        activeId = report.id;
+        render();
+        setTimeout(() => window.print(), 150);
+      },
+    });
+    return;
+  }
+  if (act === 'toggle-draft') {
+    const nextDraft = !report.draft;
+    confirmAction({
+      title: nextDraft ? 'Turn into draft?' : 'Publish from draft?',
+      message: nextDraft
+        ? `Move "${titleOf(report)}" into Drafts? It will stay hidden until you select the draft pill.`
+        : `Publish "${titleOf(report)}" back to the main Reports list?`,
+      confirmLabel: nextDraft ? 'Turn into draft' : 'Publish',
+      onConfirm: async () => {
+        await api(`/api/reports/${encodeURIComponent(report.id)}`, { method: 'PATCH', body: JSON.stringify({ draft: nextDraft }) });
+        await refresh();
+      },
+    });
+    return;
+  }
+  if (act === 'delete') {
+    confirmAction({
+      title: 'Delete report?',
+      message: `Delete "${titleOf(report)}"? This cannot be undone.`,
+      confirmLabel: 'Delete',
+      danger: true,
+      onConfirm: async () => {
+        await api(`/api/reports/${encodeURIComponent(report.id)}`, { method: 'DELETE' });
+        if (activeId === report.id) activeId = null;
+        await refresh();
+      },
+    });
+  }
+}
+
+function renderReaderView() {
+  let report = reports.find(x => x.id === activeId);
+  if (!report) { activeId = null; render(); return; }
+
+  const ready = report.status === 'ready';
+  const { body, evidence } = splitEvidence(report.body);
+  const sections = sectionsOf(body);
+
+  root.innerHTML = `
+    <div class="reader-shell">
+      <header class="reader-sticky-head">
+        <div class="reader-sticky-inner">
+          <div class="reader-top-row">
+            <div class="reader-top-left">
+              <button type="button" class="sq-btn" id="reader-back" title="Back to Reports" aria-label="Back to Reports">${ICONS.back}</button>
+              <h1 class="reader-title">${esc(titleOf(report))}</h1>
+            </div>
+            <div class="reader-top-right">
+              <span class="updated-pill" id="reader-updated">Updated ${esc(relativeTime(report.updatedAt))}</span>
+              <div class="more-wrap">
+                <button type="button" class="sq-btn" id="reader-more-btn" title="Report actions" aria-label="Report actions">${ICONS.more}</button>
+                <div class="more-menu drop-down" id="reader-more-menu" hidden>
+                  <button type="button" class="more-item" data-ract="offline">Save offline / PDF</button>
+                  <button type="button" class="more-item" data-ract="download">Share / Download copy</button>
+                  <button type="button" class="more-item" data-ract="toggle-draft">${report.draft ? 'Publish from draft' : 'Turn into draft'}</button>
+                  <button type="button" class="more-item is-danger" data-ract="delete">Delete report</button>
+                </div>
+              </div>
+            </div>
+          </div>
+          ${sections.length ? `
+            <nav class="toc-sticky" aria-label="Report sections">
+              ${sections.map(s => `<a class="toc-chip" href="#${esc(s.id)}">${esc(s.title)}</a>`).join('')}
+              ${evidence ? `<a class="toc-chip" href="#sources-evidence">Sources &amp; evidence</a>` : ''}
+            </nav>
+          ` : ''}
+        </div>
+      </header>
+
+      <main class="reader-article">
+        <div id="notice" class="notice" role="status"></div>
+        <article class="report-paper">
+          <div class="markdown" id="report-body">${renderMarkdownWithIds(body)}</div>
+          <section class="evidence-box" id="sources-evidence" aria-label="Sources and evidence">
+            <div class="evidence-head">
+              <h3>Sources &amp; evidence</h3>
+              <span class="evidence-badge">Verified boundary</span>
+            </div>
+            <div class="markdown">${evidence ? renderMarkdownWithIds(evidence) : '<p style="margin:0;color:var(--ink-muted)">No external sources listed in this report. Verify key claims against primary sources before acting.</p>'}</div>
+          </section>
+        </article>
+      </main>
+
+      <section class="reader-dock" id="report-dock" aria-label="Input Engine">
+        <div class="dock-inner" id="dock-form-wrap">
+          <div class="mode-toggle-wrap">
+            <div class="ask-modify-toggle" role="group" aria-label="Input mode">
+              <button type="button" data-ie-mode="ask" class="is-active">Ask</button>
+              <button type="button" data-ie-mode="modify">Modify</button>
+            </div>
+          </div>
+          <div id="ie-context-banner" class="ie-context-banner" hidden>
+            <span id="ie-context-text"></span>
+            <button type="button" id="ie-context-cancel" style="border:0;background:none;cursor:pointer;font-size:16px" aria-label="Cancel">×</button>
+          </div>
+          <div id="ie-attach-row" class="ie-attach-row" hidden></div>
+          <form id="thread-form" class="ie-input-row">
+            <textarea id="ie-input" class="ie-textarea" rows="1" maxlength="10000" placeholder="Ask a question about this report..." ${ready ? '' : 'disabled'}></textarea>
+            <div class="ie-toolbar">
+              <div class="ie-toolbar-left">
+                <input type="file" id="ie-file-input" accept=".txt,.md,.csv,.json,text/*" multiple hidden />
+                <button type="button" class="sq-btn" id="ie-attach-btn" title="Attach text files" aria-label="Attach files" ${ready ? '' : 'disabled'}>${ICONS.clip}</button>
+                <button type="button" class="ie-pill-btn" id="open-history">
+                  ${ICONS.history}<span>History</span>
+                  <span class="ie-count" id="history-count" ${(report.thread?.length || 0) ? '' : 'hidden'}>${(report.thread?.length || 0) * 2}</span>
+                </button>
+                <p id="thread-status" class="ie-status" role="status"></p>
+              </div>
+              <button type="submit" class="btn-primary" id="ie-send-btn" ${ready ? '' : 'disabled'}>Send</button>
+            </div>
+          </form>
+        </div>
+      </section>
+
+      <dialog id="history-dialog" class="history-dialog" aria-labelledby="history-title">
+        <div class="history-head">
+          <h2 id="history-title">Conversation History</h2>
+          <div class="history-head-actions">
+            <button type="button" class="ie-pill-btn" id="clear-history">Clear</button>
+            <button type="button" class="close-red-btn" id="close-history" aria-label="Close">×</button>
+          </div>
+        </div>
+        <div id="history-messages" class="history-messages" role="log" aria-label="Report conversation"></div>
+        <div id="history-dock-slot" class="history-dock-slot"></div>
+      </dialog>
+    </div>
+  `;
+
+  let mode = 'ask';
+  let replyTo = null;
+  let editingEntryId = null;
+  let attachments = [];
+  let confirmClear = false;
+  let clearTimer = null;
+  let busy = false;
+  let messageMap = new Map();
+
+  const $ = s => document.querySelector(s);
+  const input = $('#ie-input');
+  const sendBtn = $('#ie-send-btn');
+  const statusEl = $('#thread-status');
+  const historyDialog = $('#history-dialog');
+  const historyList = $('#history-messages');
+  const clearBtn = $('#clear-history');
+  const dockWrap = $('#dock-form-wrap');
+
   input.value = followDrafts.get(report.id) || '';
   input.addEventListener('input', () => {
     if (input.value) followDrafts.set(report.id, input.value);
     else followDrafts.delete(report.id);
+    input.style.height = 'auto';
+    input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
   });
-  let replyTo = null;
-  let messages = new Map();
-  let confirmClear = false;
-  let busy = false;
+  input.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault();
+      $('#thread-form').requestSubmit();
+    }
+  });
 
-  function setReply(id) {
-    replyTo = id;
-    const message = messages.get(id);
-    preview.hidden = !message;
-    if (message) {
-      preview.querySelector('span').textContent = message.speaker;
-      preview.querySelector('strong + div').textContent = message.text;
+  $('#reader-back').onclick = () => { activeId = null; render(); };
+  $('#reader-more-btn').onclick = (e) => {
+    e.stopPropagation();
+    const menu = $('#reader-more-menu');
+    menu.hidden = !menu.hidden;
+  };
+  document.querySelectorAll('[data-ract]').forEach(btn => btn.onclick = () => {
+    $('#reader-more-menu').hidden = true;
+    handleReportAction(btn.dataset.ract, report);
+  });
+
+  document.querySelectorAll('[data-ie-mode]').forEach(btn => btn.onclick = () => {
+    mode = btn.dataset.ieMode;
+    document.querySelectorAll('[data-ie-mode]').forEach(b => b.classList.toggle('is-active', b === btn));
+    input.placeholder = mode === 'modify' ? 'Describe how to revise this report in place...' : 'Ask a question about this report...';
+  });
+
+  function syncBanner() {
+    const banner = $('#ie-context-banner');
+    const text = $('#ie-context-text');
+    if (editingEntryId) {
+      banner.hidden = false;
+      banner.classList.add('is-edit');
+      text.textContent = 'Editing latest message';
+      sendBtn.textContent = 'Update';
+    } else if (replyTo && messageMap.has(replyTo)) {
+      const target = messageMap.get(replyTo);
+      banner.hidden = false;
+      banner.classList.remove('is-edit');
+      text.textContent = `Replying to ${target.speaker}: ${target.text.slice(0, 80)}`;
+      sendBtn.textContent = 'Send';
+    } else {
+      banner.hidden = true;
+      banner.classList.remove('is-edit');
+      sendBtn.textContent = 'Send';
     }
   }
 
-  function resetClear() {
-    confirmClear = false;
-    clear.title = 'Clear history';
-    clear.setAttribute('aria-label', clear.title);
-    clearStatus.textContent = '';
-    clear.classList.remove('confirm-clear');
+  function syncAttachments() {
+    const row = $('#ie-attach-row');
+    row.hidden = !attachments.length;
+    row.innerHTML = attachments.map((f, idx) => `
+      <span class="ie-attach-chip"><span>${esc(f.name)}</span><button type="button" data-rm-file="${idx}" aria-label="Remove">×</button></span>
+    `).join('');
+    row.querySelectorAll('[data-rm-file]').forEach(b => b.onclick = () => {
+      attachments.splice(Number(b.dataset.rmFile), 1);
+      syncAttachments();
+    });
   }
 
-  function showHistory() {
-    messages = new Map();
-    for (const [index, entry] of (report.thread ?? []).entries()) {
+  $('#ie-context-cancel').onclick = () => { replyTo = null; editingEntryId = null; syncBanner(); };
+  $('#ie-attach-btn').onclick = () => $('#ie-file-input').click();
+  $('#ie-file-input').onchange = async (e) => {
+    const picked = Array.from(e.target.files || []);
+    const err = checkAttachments([...attachments.map(a => ({ name: a.name, size: a.text.length })), ...picked]);
+    if (err) { statusEl.textContent = err; e.target.value = ''; return; }
+    for (const file of picked) attachments.push({ name: file.name, text: await file.text() });
+    e.target.value = '';
+    syncAttachments();
+  };
+
+  function renderHistory() {
+    messageMap = new Map();
+    const entries = report.thread ?? [];
+    const lastId = entries.at(-1)?.id;
+    for (const [index, entry] of entries.entries()) {
       const id = entry.id ?? `legacy-${index}`;
-      messages.set(`${id}:user`, {
-        speaker: 'You', text: entry.message, quote: entry.replyTo,
-        label: { ask: 'You', research: 'You · Research', modify: 'You · Modify' }[entry.mode] ?? 'You',
+      messageMap.set(`${id}:user`, {
+        entryId: id,
+        isLatest: id === lastId,
+        speaker: 'You',
+        label: entry.mode === 'modify' ? 'You · Modify' : 'You',
+        text: entry.message,
+        quote: entry.replyTo,
+        attachments: entry.attachments || [],
+        editedAt: entry.editedAt,
       });
-      messages.set(`${id}:assistant`, { speaker: 'Desk', label: 'Desk', text: entry.answer });
+      messageMap.set(`${id}:assistant`, {
+        entryId: id,
+        speaker: 'Desk',
+        label: 'Desk',
+        text: entry.answer,
+      });
     }
-    list.innerHTML = messages.size ? [...messages].map(([id, message]) => {
-      const quote = messages.get(message.quote);
-      return `<article class="bubble ${message.speaker === 'You' ? 'bubble-user' : 'bubble-assistant'}">
-        <strong>${message.label}</strong>
-        ${quote ? `<blockquote><b>${quote.speaker}</b><span>${esc(quote.text)}</span></blockquote>` : ''}
-        ${message.speaker === 'You' ? `<p>${esc(message.text)}</p>` : `<div class="bubble-answer">${renderMarkdown(message.text)}</div>`}
-        <button type="button" data-reply="${esc(id)}" ${ready ? '' : 'disabled'}>Reply</button>
-      </article>`;
-    }).join('') : '<p class="history-empty">No messages yet. Ask about this report below.</p>';
-    clear.disabled = busy || !messages.size;
-    list.scrollTop = list.scrollHeight;
+
+    const countEl = $('#history-count');
+    if (countEl) {
+      countEl.textContent = String(messageMap.size);
+      countEl.hidden = messageMap.size === 0;
+    }
+
+    historyList.innerHTML = messageMap.size ? [...messageMap].map(([id, m]) => {
+      const quote = m.quote ? messageMap.get(m.quote) : null;
+      const isUser = m.speaker === 'You';
+      return `
+        <article class="bubble ${isUser ? 'bubble-user' : 'bubble-assistant'}" data-msg-id="${esc(id)}">
+          ${quote ? `<blockquote><strong>${esc(quote.speaker)}</strong> ${esc(quote.text.slice(0, 120))}</blockquote>` : ''}
+          ${m.attachments?.length ? `<div style="font-size:11.5px;opacity:0.85">Attached: ${m.attachments.map(a => esc(a.name)).join(', ')}</div>` : ''}
+          <div>${isUser ? esc(m.text) : renderMarkdownWithIds(m.text)}</div>
+          <div class="bubble-meta">
+            <span>${esc(m.label)}</span>
+            ${isUser ? '<span class="ie-tick ie-tick-read" title="Answered">✓✓</span>' : ''}
+            ${m.editedAt ? '<em>edited</em>' : ''}
+            <button type="button" class="bubble-act" data-reply="${esc(id)}">Reply</button>
+            ${isUser && m.isLatest ? `<button type="button" class="bubble-act" data-edit="${esc(m.entryId)}">Edit</button><button type="button" class="bubble-act" data-retry="${esc(m.entryId)}">Retry</button>` : ''}
+          </div>
+        </article>
+      `;
+    }).join('') : '<p style="margin:auto;color:var(--ink-muted)">No messages yet. Ask a question or switch to Modify below.</p>';
+
+    historyList.querySelectorAll('[data-reply]').forEach(b => b.onclick = () => {
+      editingEntryId = null;
+      replyTo = b.dataset.reply;
+      syncBanner();
+      input.focus();
+    });
+    historyList.querySelectorAll('[data-edit]').forEach(b => b.onclick = () => {
+      const entry = (report.thread ?? []).find(x => x.id === b.dataset.edit);
+      if (!entry) return;
+      replyTo = null;
+      editingEntryId = entry.id;
+      input.value = entry.message;
+      syncBanner();
+      input.focus();
+    });
+    historyList.querySelectorAll('[data-retry]').forEach(b => b.onclick = async () => {
+      if (busy) return;
+      setBusy(true, 'Retrying...');
+      try {
+        const updated = await api(`/api/reports/${encodeURIComponent(report.id)}/thread/${encodeURIComponent(b.dataset.retry)}/retry`, { method: 'POST', body: '{}' });
+        applyUpdatedReport(updated);
+        statusEl.textContent = 'Retried';
+      } catch (err) { statusEl.textContent = err.message; }
+      finally { setBusy(false); }
+    });
+    // Swipe right on any bubble to quote-reply
+    historyList.querySelectorAll('[data-msg-id]').forEach(el => {
+      let sx = 0, sy = 0, swiping = false;
+      el.addEventListener('pointerdown', e => { if (e.target.closest('button')) return; sx = e.clientX; sy = e.clientY; swiping = true; });
+      el.addEventListener('pointermove', e => {
+        if (!swiping) return;
+        const dx = e.clientX - sx, dy = Math.abs(e.clientY - sy);
+        if (dy > 32) { swiping = false; el.style.transform = ''; return; }
+        if (dx > 8) el.style.transform = `translateX(${Math.min(dx * 0.5, 40)}px)`;
+      });
+      const done = e => {
+        if (!swiping) return;
+        const dx = e.clientX - sx;
+        swiping = false;
+        el.style.transform = '';
+        if (dx > 48) { editingEntryId = null; replyTo = el.dataset.msgId; syncBanner(); input.focus(); }
+      };
+      el.addEventListener('pointerup', done);
+      el.addEventListener('pointercancel', () => { swiping = false; el.style.transform = ''; });
+    });
+
+    clearBtn.disabled = busy || !messageMap.size;
+    historyList.scrollTop = historyList.scrollHeight;
   }
 
-  function updateReport(updated) {
-    reports = reports.map(item => item.id === updated.id ? updated : item);
-    if (!form.isConnected) return;
-    if (report.body !== updated.body) $('#report-body').innerHTML = renderMarkdown(updated.body);
+  function applyUpdatedReport(updated) {
+    reports = reports.map(x => x.id === updated.id ? updated : x);
+    if (report.body !== updated.body) {
+      const split = splitEvidence(updated.body);
+      $('#report-body').innerHTML = renderMarkdownWithIds(split.body);
+    }
     report = updated;
-    $('#report-updated').textContent = `Updated ${relative(report.updatedAt)}`;
-    showHistory();
+    $('#reader-updated').textContent = `Updated ${relativeTime(report.updatedAt)}`;
+    renderHistory();
   }
 
-  function setBusy(value) {
-    busy = value;
-    send.disabled = !ready || busy;
-    input.readOnly = busy;
-    form.elements.mode.disabled = !ready || busy;
-    clear.disabled = busy || !messages.size;
+  function setBusy(state, msg = '') {
+    busy = state;
+    sendBtn.disabled = !ready || state;
+    input.readOnly = state;
+    clearBtn.disabled = state || !messageMap.size;
+    if (msg) statusEl.textContent = msg;
   }
 
-  $('#back').onclick = () => { active = null; render(); };
-  $('#download').onclick = () => {
-    const link = document.createElement('a');
-    link.href = URL.createObjectURL(new Blob([report.body], { type: 'text/markdown' }));
-    link.download = 'research-report.md';
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+  $('#open-history').onclick = () => {
+    $('#history-dock-slot').append(dockWrap);
+    historyDialog.showModal();
+    renderHistory();
   };
-  $('#print').onclick = () => window.print();
-  open.onclick = () => {
-    $('#history-dock').append(form);
-    open.hidden = true;
-    dialog.showModal();
-    showHistory();
-    $('#close-history').focus();
-  };
-  $('#close-history').onclick = () => dialog.close();
-  dialog.addEventListener('close', () => {
-    if (!form.isConnected) return;
-    $('#report-dock').append(form);
-    open.hidden = false;
-    resetClear();
-    open.focus();
+  $('#close-history').onclick = () => historyDialog.close();
+  historyDialog.addEventListener('close', () => {
+    if (dockWrap.isConnected) $('#report-dock').append(dockWrap);
   });
-  preview.querySelector('button').onclick = () => { if (!busy) { setReply(null); input.focus(); } };
-  list.onclick = event => {
-    const button = event.target.closest('button[data-reply]');
-    if (!button || busy) return;
-    resetClear();
-    setReply(button.dataset.reply);
-    input.focus();
-  };
-  clear.onclick = async () => {
+
+  clearBtn.onclick = async () => {
     if (!confirmClear) {
       confirmClear = true;
-      clear.title = 'Confirm clear history';
-      clear.setAttribute('aria-label', clear.title);
-      clear.classList.add('confirm-clear');
-      clearStatus.textContent = 'Tap again to clear this conversation. Your report stays.';
+      clearBtn.classList.add('confirm-clear');
+      clearBtn.textContent = 'Confirm clear?';
+      clearTimeout(clearTimer);
+      clearTimer = setTimeout(() => {
+        confirmClear = false;
+        clearBtn.classList.remove('confirm-clear');
+        clearBtn.textContent = 'Clear';
+      }, 3500);
       return;
     }
-    setBusy(true);
+    clearTimeout(clearTimer);
+    confirmClear = false;
+    clearBtn.classList.remove('confirm-clear');
+    clearBtn.textContent = 'Clear';
+    setBusy(true, 'Clearing...');
     try {
-      updateReport(await api(endpoint, { method: 'DELETE' }));
-      setReply(null);
-      resetClear();
-      $('#close-history')?.focus();
-    } catch (error) {
-      clearStatus.textContent = error.message;
-    } finally {
-      setBusy(false);
-    }
+      const updated = await api(`/api/reports/${encodeURIComponent(report.id)}/thread`, { method: 'DELETE' });
+      replyTo = null;
+      editingEntryId = null;
+      syncBanner();
+      applyUpdatedReport(updated);
+      statusEl.textContent = 'History cleared';
+    } catch (err) { statusEl.textContent = err.message; }
+    finally { setBusy(false); }
   };
-  form.onsubmit = async event => {
-    event.preventDefault();
-    if (busy || !input.value.trim()) return;
-    resetClear();
-    setBusy(true);
-    status.textContent = 'Working…';
+
+  $('#thread-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const message = input.value.trim();
+    if ((!message && !attachments.length) || busy) return;
+    const currentEdit = editingEntryId;
+    const currentReply = replyTo;
+    const currentFiles = [...attachments];
+
+    setBusy(true, currentEdit ? 'Updating...' : (mode === 'modify' ? 'Revising report...' : 'Answering...'));
     try {
-      const body = JSON.stringify({ mode: form.elements.mode.value, message: input.value, replyTo });
-      updateReport(await api(endpoint, { method: 'POST', body }));
+      const updated = currentEdit
+        ? await api(`/api/reports/${encodeURIComponent(report.id)}/thread/${encodeURIComponent(currentEdit)}`, {
+            method: 'PATCH',
+            body: JSON.stringify({ message }),
+          })
+        : await api(`/api/reports/${encodeURIComponent(report.id)}/thread`, {
+            method: 'POST',
+            body: JSON.stringify({ message, mode, replyTo: currentReply, attachments: currentFiles }),
+          });
       input.value = '';
       followDrafts.delete(report.id);
-      setReply(null);
-      status.textContent = '';
-      if (form.isConnected && !dialog.open) open.click();
-      if (dialog.open) input.focus();
-    } catch (error) {
-      status.textContent = error.message;
+      replyTo = null;
+      editingEntryId = null;
+      attachments = [];
+      syncBanner();
+      syncAttachments();
+      applyUpdatedReport(updated);
+      statusEl.textContent = mode === 'modify' ? 'Report updated ✓✓' : 'Answered ✓✓';
+    } catch (err) {
+      statusEl.textContent = err.message;
     } finally {
       setBusy(false);
     }
   };
+
+  renderHistory();
 }
+
+document.addEventListener('click', () => {
+  document.querySelectorAll('.more-menu').forEach(m => { m.hidden = true; });
+});
+
+function render() {
+  if (activeId) renderReaderView();
+  else renderReportsView();
+}
+
 async function refresh() {
-  try {
-    const before = reports.find(report => report.id === active);
-    reports = await api('/api/reports');
-    const after = reports.find(report => report.id === active);
-    if (!before || !after || before.status !== after.status) render();
-  } catch (error) { flash(error); }
+  reports = await api('/api/reports');
+  render();
 }
-window.addEventListener('error',e=>flash(e.error||e.message));window.addEventListener('unhandledrejection',e=>flash(e.reason));render();refresh();enableTabSwipe({panel:'main',tabs:'nav button[data-tab]',active:'.selected',canSwipe:()=>!active});setInterval(()=>{if(reports.some(r=>r.status==='researching'))refresh()},3000);if('serviceWorker'in navigator)navigator.serviceWorker.register('/sw.js').catch(()=>{});
+
+refresh().catch(flash);
+setInterval(() => {
+  if (reports.some(r => r.status === 'researching')) refresh().catch(() => {});
+}, 4000);

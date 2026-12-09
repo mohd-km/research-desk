@@ -1,16 +1,150 @@
-import 'dotenv/config';import {dispatchRemote} from './remote.js';import express from 'express';import path from 'node:path';import {randomUUID} from 'node:crypto';import {Store} from './store.js';import {complete,routeTier,researchPrompt} from './engine.js';import {samples} from './samples.js';
-import {answerThread, replyContext, threadEntries} from './thread.js';
-const app=express(),demo=process.argv.includes('--demo'),store=new Store(path.resolve('data',demo?'demo':'reports'));app.disable('x-powered-by');app.use(express.json({limit:'128kb'}));
+import 'dotenv/config';
+import { dispatchRemote } from './remote.js';
+import express from 'express';
+import path from 'node:path';
+import { randomUUID } from 'node:crypto';
+import { Store } from './store.js';
+import { complete, routeTier, researchPrompt } from './engine.js';
+import { samples } from './samples.js';
+import { answerThread, cleanAttachments, latestEntry, replyContext, threadEntries } from './thread.js';
+
+const app = express();
+const demo = process.argv.includes('--demo');
+const store = new Store(path.resolve('data', demo ? 'demo' : 'reports'));
+
+app.disable('x-powered-by');
+app.use(express.json({ limit: '512kb' }));
+
 // Bind to loopback: this is a single-user local service without authentication.
-app.use('/api',(req,res,next)=>{const origin=req.get('origin');if(origin){try{if(new URL(origin).host!==req.get('host'))return res.status(403).json({error:'Cross-origin requests are not allowed'});}catch{return res.status(403).json({error:'Invalid origin'})}}next()});
-if(demo){await store.init();if(!(await store.list()).length)for(const s of samples)await store.save({id:randomUUID(),...s,status:'ready',pinned:false,createdAt:Date.now(),updatedAt:Date.now(),thread:[]})}
-const wrap=fn=>async(req,res)=>{try{await fn(req,res)}catch(e){console.error(e.message);res.status(e.code==='ENOENT'?404:400).json({error:e.message})}};
-app.get('/api/health',(req,res)=>res.json({ok:true,mode:demo?'demo':'local'}));app.get('/api/reports',wrap(async(req,res)=>res.json(await store.list())));
-app.post('/api/reports',wrap(async(req,res)=>{const {prompt,topics,depth,charts,tier}=req.body;if(typeof prompt!=='string'||!prompt.trim()||prompt.length>10000)throw Error('Enter a prompt under 10,000 characters');if(!Array.isArray(topics)||topics.some(t=>typeof t!=='string'))throw Error('Invalid topics');const now=Date.now(),report={id:randomUUID(),title:prompt.trim().slice(0,90),body:'',status:'researching',pinned:false,createdAt:now,updatedAt:now,thread:[]};await store.save(report);res.status(202).json(report);try{report.body=demo?`# ${report.title}\n\nThis is a simulated demo response. Configure a provider for a real draft.\n\n## Next steps\n- Identify reliable primary sources.\n- Compare evidence and record uncertainties.`:await (async()=>{const request=researchPrompt({prompt,topics,depth,charts}),modelTier=routeTier(tier,depth,prompt);return (depth==='deep' ? await dispatchRemote({prompt:request,tier:modelTier,ramBytes:Number(process.env.REMOTE_MIN_FREE_BYTES||0)}) : null) ?? await complete(request,modelTier)})();report.status='ready'}catch(e){report.status='error';report.body=`Research could not complete: ${e.message}`}await store.mutate(report.id, current => store.save({ ...current, body: report.body, status: report.status, updatedAt: Date.now() })).catch(error => { if (error.code !== 'ENOENT') console.error(error.message); })}));
+app.use('/api', (req, res, next) => {
+  const origin = req.get('origin');
+  if (origin) {
+    try {
+      if (new URL(origin).host !== req.get('host')) {
+        return res.status(403).json({ error: 'Cross-origin requests are not allowed' });
+      }
+    } catch {
+      return res.status(403).json({ error: 'Invalid origin' });
+    }
+  }
+  next();
+});
+
+if (demo) {
+  await store.init();
+  if (!(await store.list()).length) {
+    const base = Date.now();
+    for (const [idx, s] of samples.entries()) {
+      await store.save({
+        id: randomUUID(),
+        ...s,
+        status: 'ready',
+        pinned: idx === 0,
+        createdAt: base - (samples.length - idx) * 3600_000,
+        updatedAt: base - (samples.length - idx) * 1800_000,
+        thread: [],
+      });
+    }
+  }
+}
+
+const wrap = fn => async (req, res) => {
+  try {
+    await fn(req, res);
+  } catch (e) {
+    console.error(e.message);
+    res.status(e.code === 'ENOENT' ? 404 : 400).json({ error: e.message });
+  }
+};
+
+app.get('/api/health', (req, res) => res.json({ ok: true, mode: demo ? 'demo' : 'local' }));
+app.get('/api/reports', wrap(async (req, res) => res.json(await store.list())));
+
+app.post('/api/reports', wrap(async (req, res) => {
+  const { prompt, topics = [], topic = '', depth = 'brief', charts = true, tier = 'auto', draft = false, attachments } = req.body;
+  if (typeof prompt !== 'string' || !prompt.trim() || prompt.length > 10000) {
+    throw Error('Enter a prompt under 10,000 characters');
+  }
+  if (!Array.isArray(topics) || topics.some(t => typeof t !== 'string')) {
+    throw Error('Invalid topics');
+  }
+  const cleanedFiles = cleanAttachments(attachments);
+  const resolvedTopic = String(topic || topics[0] || 'general').trim().toLowerCase() || 'general';
+  const now = Date.now();
+
+  if (draft) {
+    const draftReport = {
+      id: randomUUID(),
+      title: prompt.trim().slice(0, 90),
+      topic: resolvedTopic,
+      draft: true,
+      body: `# ${prompt.trim().slice(0, 90)}\n\n> Draft brief. Use Ask to brainstorm scope, or Modify to refine sections before finalizing.\n\n## Working question\n${prompt.trim()}\n\n## Sources & evidence\n- Draft in progress. Add primary sources before publishing.`,
+      status: 'ready',
+      pinned: false,
+      createdAt: now,
+      updatedAt: now,
+      thread: [],
+    };
+    await store.save(draftReport);
+    return res.status(201).json(draftReport);
+  }
+
+  const report = {
+    id: randomUUID(),
+    title: prompt.trim().slice(0, 90),
+    topic: resolvedTopic,
+    draft: false,
+    body: '',
+    status: 'researching',
+    pinned: false,
+    createdAt: now,
+    updatedAt: now,
+    thread: [],
+  };
+  await store.save(report);
+  res.status(202).json(report);
+
+  try {
+    const attachBlock = cleanedFiles.length
+      ? `\n\nReference attachments:\n${cleanedFiles.map(f => `--- ${f.name} ---\n${f.text.slice(0, 8000)}`).join('\n\n')}`
+      : '';
+    report.body = demo
+      ? `# ${report.title}\n\n> Simulated demo report (${depth}, ${tier}). Configure a CLI agent or API key for live research.\n\n## Key takeaways\n- Structured synthesis generated for "${report.title}".${cleanedFiles.length ? `\n- Referenced ${cleanedFiles.length} attached file(s): ${cleanedFiles.map(f => f.name).join(', ')}.` : ''}\n\n## Next steps\n- Identify reliable primary sources.\n- Compare evidence and record uncertainties.\n\n## Sources & evidence\n- Demo mode output. Run locally with a configured provider to inspect live evidence.`
+      : await (async () => {
+        const request = researchPrompt({ prompt: `${prompt}${attachBlock}`, topics: topics.length ? topics : [resolvedTopic], depth, charts });
+        const modelTier = routeTier(tier, depth, prompt);
+        return (depth === 'deep'
+          ? await dispatchRemote({ prompt: request, tier: modelTier, ramBytes: Number(process.env.REMOTE_MIN_FREE_BYTES || 0) })
+          : null) ?? await complete(request, modelTier);
+      })();
+    report.status = 'ready';
+  } catch (e) {
+    report.status = 'error';
+    report.body = `Research could not complete: ${e.message}`;
+  }
+  await store.mutate(report.id, current => store.save({
+    ...current,
+    body: report.body,
+    status: report.status,
+    updatedAt: Date.now(),
+  })).catch(error => {
+    if (error.code !== 'ENOENT') console.error(error.message);
+  });
+}));
+
 app.patch('/api/reports/:id', wrap(async (req, res) => {
-  if (typeof req.body.pinned !== 'boolean') throw Error('Expected pinned boolean');
+  const { pinned, draft, topic } = req.body;
+  if (pinned === undefined && draft === undefined && topic === undefined) {
+    throw Error('Expected pinned, draft, or topic');
+  }
+  if (pinned !== undefined && typeof pinned !== 'boolean') throw Error('Expected pinned boolean');
+  if (draft !== undefined && typeof draft !== 'boolean') throw Error('Expected draft boolean');
+  if (topic !== undefined && typeof topic !== 'string') throw Error('Expected topic string');
+
   res.json(await store.mutate(req.params.id, async report => {
-    report.pinned = req.body.pinned;
+    if (pinned !== undefined) report.pinned = pinned;
+    if (draft !== undefined) report.draft = draft;
+    if (topic !== undefined) report.topic = topic.trim().toLowerCase() || 'general';
     report.updatedAt = Date.now();
     return store.save(report);
   }));
@@ -22,21 +156,97 @@ app.delete('/api/reports/:id', wrap(async (req, res) => {
 }));
 
 app.post('/api/reports/:id/thread', wrap(async (req, res) => {
-  const { message, mode, replyTo } = req.body;
-  if (typeof message !== 'string' || !message.trim() || message.length > 10000 ||
+  const { message, mode, replyTo, attachments } = req.body;
+  const cleaned = cleanAttachments(attachments);
+  if (typeof message !== 'string' || (!message.trim() && !cleaned.length) || message.length > 10000 ||
       !['ask', 'research', 'modify'].includes(mode) ||
-      (replyTo != null && typeof replyTo !== 'string')) throw Error('Invalid message, mode, or reply');
+      (replyTo != null && typeof replyTo !== 'string')) {
+    throw Error('Invalid message, mode, or reply');
+  }
 
   res.json(await store.mutate(req.params.id, async report => {
     if (report.status !== 'ready') throw Error('Report is not ready');
     const entries = threadEntries(report);
     const context = replyContext(entries, replyTo);
-    const answer = await answerThread({ mode, message: message.trim(), context, report: report.body, demo });
+    const cleanMsg = message.trim() || `Review attached file(s): ${cleaned.map(a => a.name).join(', ')}`;
+    const answer = await answerThread({
+      mode,
+      message: cleanMsg,
+      context,
+      report: report.body,
+      demo,
+      attachments: cleaned,
+      draft: Boolean(report.draft),
+    });
     report.thread = [...entries, {
-      id: randomUUID(), mode, message: message.trim(), replyTo: replyTo ?? null,
+      id: randomUUID(),
+      mode,
+      message: cleanMsg,
+      replyTo: replyTo ?? null,
+      attachments: cleaned.map(a => ({ name: a.name, size: a.text.length })),
       answer: mode === 'modify' ? 'Report updated.' : answer,
+      createdAt: Date.now(),
     }];
     if (mode === 'modify') report.body = answer;
+    report.updatedAt = Date.now();
+    return store.save(report);
+  }));
+}));
+
+app.patch('/api/reports/:id/thread/:entryId', wrap(async (req, res) => {
+  const { message } = req.body;
+  if (typeof message !== 'string' || !message.trim() || message.length > 10000) {
+    throw Error('Enter an updated message');
+  }
+  res.json(await store.mutate(req.params.id, async report => {
+    if (report.status !== 'ready') throw Error('Report is not ready');
+    const entries = threadEntries(report);
+    const target = latestEntry(entries, req.params.entryId);
+    const prior = entries.slice(0, -1);
+    const context = replyContext(prior, target.replyTo);
+    const answer = await answerThread({
+      mode: target.mode,
+      message: message.trim(),
+      context,
+      report: report.body,
+      demo,
+      draft: Boolean(report.draft),
+    });
+    const updatedEntry = {
+      ...target,
+      message: message.trim(),
+      editedAt: Date.now(),
+      answer: target.mode === 'modify' ? 'Report updated.' : answer,
+    };
+    report.thread = [...prior, updatedEntry];
+    if (target.mode === 'modify') report.body = answer;
+    report.updatedAt = Date.now();
+    return store.save(report);
+  }));
+}));
+
+app.post('/api/reports/:id/thread/:entryId/retry', wrap(async (req, res) => {
+  res.json(await store.mutate(req.params.id, async report => {
+    if (report.status !== 'ready') throw Error('Report is not ready');
+    const entries = threadEntries(report);
+    const target = latestEntry(entries, req.params.entryId);
+    const prior = entries.slice(0, -1);
+    const context = replyContext(prior, target.replyTo);
+    const answer = await answerThread({
+      mode: target.mode,
+      message: target.message,
+      context,
+      report: report.body,
+      demo,
+      draft: Boolean(report.draft),
+    });
+    const updatedEntry = {
+      ...target,
+      retriedAt: Date.now(),
+      answer: target.mode === 'modify' ? 'Report updated.' : answer,
+    };
+    report.thread = [...prior, updatedEntry];
+    if (target.mode === 'modify') report.body = answer;
     report.updatedAt = Date.now();
     return store.save(report);
   }));
@@ -49,4 +259,7 @@ app.delete('/api/reports/:id/thread', wrap(async (req, res) => {
   }));
 }));
 
-app.use(express.static(path.resolve('dist')));app.listen(Number(process.env.PORT)||3000,'127.0.0.1',()=>console.log(`Deep Research Desk listening on http://127.0.0.1:${Number(process.env.PORT)||3000} (${demo?'demo':'local'})`));
+app.use(express.static(path.resolve('dist')));
+app.listen(Number(process.env.PORT) || 3000, '127.0.0.1', () => {
+  console.log(`Deep Research Desk listening on http://127.0.0.1:${Number(process.env.PORT) || 3000} (${demo ? 'demo' : 'local'})`);
+});

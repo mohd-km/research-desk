@@ -12,11 +12,17 @@ Install dependencies, then run `npm run demo`. Demo mode uses fictional sample r
 
 The app listens on loopback and has no built-in sign-in. Keep it private. Do not expose it directly to the internet. Your `.env` and `data/` stay on your machine and are ignored by Git.
 
-## Report Q&A and history
+## Single-tab Reports workspace & reader
 
-Open a report and choose **Ask**, **Research with tools**, or **Modify in place**. **History** opens the full conversation. Reply to either side of an exchange to quote it and carry its context forward. Sending without a quote starts fresh. Tap the trash icon twice to clear the conversation and keep the report, including any applied edits.
+The workspace opens directly into a single-tab **Reports** view with a serif header, report count badge, and a circular **+** button that opens the centered **New report** modal (including a yellow **Brainstorm** lightbulb to start a draft brief, file attachments, **Brief / Deep** depth, and **Auto / Fast / Think** model tiers).
 
-On phones, swipe horizontally between **New research** and **Library**. The top header stays pinned while scrolling, and the report Q&A bar adjusts above the on-screen keyboard and keeps unsent follow-up drafts per report. When you delete a report from the Library, a confirmation shows its title before you commit.
+Filter and scan reports with the wide search box, compact lowercase sort (`latest updated`, `name a-z`), and single-row glowing-dot pills (`all`, `draft`, `pinned`, plus a topic dropdown). Drafts stay out of the main list and appear only when `draft` is selected. Each card shows a serif title, glowing lowercase topic pill, short summary, `Updated` pill, three square icon actions (Read, Pin, Download), and a monochrome `...` menu with confirmation modals for saving offline/PDF, downloading Markdown, turning into a draft, or deleting.
+
+Inside a report, the sticky locked header includes a segregated section-jump TOC pill bar and a monochrome `...` menu. Any `Sources`, `References`, or `Evidence` section is separated into a **Sources & evidence** boundary at the bottom of the report.
+
+## Unified Input Engine (Ask | Modify & History)
+
+At the bottom of the reader, a centered **Ask | Modify** pill toggle sits above the unified Input Engine composer. **Ask** answers questions about the report (or helps sharpen a draft brief); **Modify** revises the Markdown report in place. **History** opens the full conversation with delivery ticks, swipe or button quoted replies, in-place Edit and Retry on the latest message, text file attachments, and two-tap Clear (keeping the report and any applied edits).
 
 With a server-side `GEMINI_API_KEY`, Ask sends the current report, question, and any quoted thread to the Gemini API for a short answer. Set `GEMINI_QA_MODEL` to override the default Flash-Lite model. Requests that need tools, edits, or a fallback go to the configured CLI agents in provider order. If the order has no CLI, the fallback is the Gemini CLI. The public demo uses sample responses.
 
