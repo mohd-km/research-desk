@@ -1,3 +1,4 @@
+import { bindComposer, callbackControl, hubButton, ideaButton, setComposerText } from './workspace-ui.js';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
@@ -24,8 +25,6 @@ let sortMode = 'updated';
 let theme = localStorage.getItem('theme') || 'light';
 document.documentElement.dataset.theme = theme;
 
-const followDrafts = new Map();
-
 function fitResearchDock() {
   const vv = window.visualViewport;
   const inset = vv ? Math.max(0, window.innerHeight - vv.height - vv.offsetTop) : 0;
@@ -45,7 +44,6 @@ const ICONS = {
   download: '<svg viewBox="0 0 24 24"><path d="M12 3v12m0 0-4-4m4 4 4-4M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>',
   more: '<svg viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg>',
   back: '<svg viewBox="0 0 24 24"><path d="M19 12H5m6 6-6-6 6-6"/></svg>',
-  bulb: '<svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M9 18h6M10 22h4M12 2a7 7 0 0 0-4 12.7V17h8v-2.3A7 7 0 0 0 12 2z"/></svg>',
   clip: '<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>',
   history: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>',
 };
@@ -106,7 +104,7 @@ function confirmAction({ title, message, confirmLabel = 'Confirm', danger = fals
   dialog.showModal();
 }
 
-function openNewReportModal() {
+function openNewReportModal(draft) {
   const existing = document.getElementById('new-report-dialog');
   if (existing) existing.remove();
 
@@ -115,12 +113,13 @@ function openNewReportModal() {
 
   const dialog = document.createElement('dialog');
   dialog.id = 'new-report-dialog';
+  dialog.setAttribute('aria-labelledby', 'new-report-title');
   dialog.className = 'modal';
   dialog.innerHTML = `
     <div class="modal-head">
-      <h2>New report</h2>
+      <h2 id="new-report-title">New report</h2>
       <div class="modal-head-btns">
-        <button type="button" class="brainstorm-btn" id="new-brainstorm-btn" title="Brainstorm as draft first" aria-label="Brainstorm as draft">${ICONS.bulb}</button>
+        <button type="button" class="brainstorm-btn" id="new-brainstorm-btn" title="Brainstorm as draft first">Brainstorm</button>
         <button type="button" class="close-red-btn" id="new-close-btn" aria-label="Close">×</button>
       </div>
     </div>
@@ -146,6 +145,14 @@ function openNewReportModal() {
       </div>
     </form>
   `;
+
+  const prompt = dialog.querySelector('#new-prompt');
+  bindComposer(prompt, dialog.querySelector('#new-report-form'), 'research:new');
+  if (typeof draft === 'string') setComposerText(prompt, draft);
+  dialog.querySelector('.modal-head-btns').prepend(
+    ideaButton(text => { setComposerText(prompt, text); prompt.focus(); }),
+    callbackControl('new'),
+  );
 
   function renderAttachments() {
     const row = dialog.querySelector('#new-attach-row');
@@ -198,6 +205,7 @@ function openNewReportModal() {
           attachments,
         }),
       });
+      setComposerText(dialog.querySelector('#new-prompt'), '');
       dialog.close();
       if (asDraft) {
         statusFilter = 'draft';
@@ -254,6 +262,7 @@ function renderReportsView() {
           <div><strong>Deep Research Desk</strong><small>Think clearly, go deeper.</small></div>
         </button>
         <div class="topbar-right">
+          <span id="workspace-tools"></span>
           <button id="theme" class="theme-btn" type="button" aria-label="Toggle color theme">${theme === 'light' ? 'Dark' : 'Light'}</button>
         </div>
       </div>
@@ -326,13 +335,14 @@ function renderReportsView() {
         }).join('') : `
           <div class="empty-state">
             <strong>${statusFilter === 'draft' ? 'No drafts yet' : 'No matching reports'}</strong>
-            ${statusFilter === 'draft' ? 'Tap + and use the Brainstorm lightbulb to start a draft brief.' : 'Try another filter or tap + to start a new research report.'}
+            ${statusFilter === 'draft' ? 'Tap + and choose Brainstorm to start a draft brief.' : 'Try another filter or tap + to start a new research report.'}
           </div>
         `}
       </section>
     </main>
   `;
 
+  document.querySelector('#workspace-tools').append(hubButton('research', openNewReportModal), callbackControl('reports'));
   document.querySelector('#theme').onclick = () => {
     theme = theme === 'light' ? 'dark' : 'light';
     localStorage.setItem('theme', theme);
@@ -550,20 +560,15 @@ function renderReaderView() {
   const clearBtn = $('#clear-history');
   const dockWrap = $('#dock-form-wrap');
 
-  input.value = followDrafts.get(report.id) || '';
-  input.addEventListener('input', () => {
-    if (input.value) followDrafts.set(report.id, input.value);
-    else followDrafts.delete(report.id);
+  function fitInput() {
     input.style.height = 'auto';
     input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
-  });
-  input.addEventListener('keydown', (e) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
-      e.preventDefault();
-      $('#thread-form').requestSubmit();
-    }
-  });
+  }
+  bindComposer(input, $('#thread-form'), 'research:' + report.id);
+  input.addEventListener('input', fitInput);
+  fitInput();
 
+  $('.reader-top-right').prepend(callbackControl('report', report.id));
   $('#reader-back').onclick = () => { activeId = null; render(); };
   $('#reader-more-btn').onclick = (e) => {
     e.stopPropagation();
@@ -801,8 +806,7 @@ function renderReaderView() {
             method: 'POST',
             body: JSON.stringify({ message, mode, replyTo: currentReply, attachments: currentFiles }),
           });
-      input.value = '';
-      followDrafts.delete(report.id);
+      setComposerText(input, '');
       replyTo = null;
       editingEntryId = null;
       attachments = [];

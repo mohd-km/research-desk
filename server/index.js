@@ -3,6 +3,9 @@ import { dispatchRemote } from './remote.js';
 import express from 'express';
 import path from 'node:path';
 import { randomUUID } from 'node:crypto';
+import { mkdtempSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { localFeatures } from './local-features.js';
 import { Store } from './store.js';
 import { complete, routeTier, researchPrompt } from './engine.js';
 import { samples } from './samples.js';
@@ -57,6 +60,20 @@ const wrap = fn => async (req, res) => {
   }
 };
 
+const local = localFeatures({
+  app: 'research', demo, directory: demo ? mkdtempSync(path.join(tmpdir(), 'research-demo-')) : path.resolve('data/local'),
+  ideaRows: () => store.list(),
+  verifySubject: async ({ subjectId }) => /^[a-f0-9-]{36}$/.test(subjectId) &&
+    !!await store.get(subjectId).catch(error => { if (error.code !== 'ENOENT') throw error; }),
+});
+app.use('/api/local', async (req, res) => {
+  const url = new URL(req.originalUrl, 'http://localhost');
+  try {
+    res.set('Cache-Control', 'no-store').json(await local(req, url.pathname, req.body));
+  } catch (error) {
+    res.status(error.status || 500).json({ error: error.status ? error.message : 'Local data is unavailable.' });
+  }
+});
 app.get('/api/health', (req, res) => res.json({ ok: true, mode: demo ? 'demo' : 'local' }));
 app.get('/api/reports', wrap(async (req, res) => res.json(await store.list())));
 
