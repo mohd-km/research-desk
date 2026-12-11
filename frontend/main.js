@@ -150,7 +150,6 @@ function openNewReportModal(draft) {
   bindComposer(prompt, dialog.querySelector('#new-report-form'), 'research:new');
   if (typeof draft === 'string') setComposerText(prompt, draft);
   dialog.querySelector('.modal-head-btns').prepend(
-    ideaButton(text => { setComposerText(prompt, text); prompt.focus(); }),
     callbackControl('new'),
   );
 
@@ -274,7 +273,7 @@ function renderReportsView() {
           <h1>Reports</h1>
           <span class="count-badge" id="reports-count">${statusFilter === 'draft' ? draftCount : nonDraftCount}</span>
         </div>
-        <button type="button" class="new-report-fab" id="open-new-report" title="New report" aria-label="New report">${ICONS.plus}</button>
+        <div class="report-actions"><span id="report-ideas"></span><button type="button" class="new-report-fab" id="open-new-report" title="New report" aria-label="New report">${ICONS.plus}</button></div>
       </div>
 
       <div class="toolbar-stack">
@@ -342,6 +341,7 @@ function renderReportsView() {
     </main>
   `;
 
+  document.querySelector('#report-ideas').append(ideaButton(openNewReportModal));
   document.querySelector('#workspace-tools').append(hubButton('research', openNewReportModal), callbackControl('reports'));
   document.querySelector('#theme').onclick = () => {
     theme = theme === 'light' ? 'dark' : 'light';
