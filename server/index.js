@@ -10,7 +10,7 @@ import { Store } from './store.js';
 import { complete, routeTier, researchPrompt } from './engine.js';
 import { samples } from './samples.js';
 import { answerThread, assertScopeKey, cleanAttachments, createThreadStopController, latestEntry, normalizeNode, normalizeTier, replyContext, threadEntries } from './thread.js';
-import { normalizeTopic } from '../frontend/view-model.js';
+import { normalizeTopic, topicSuggestions } from '../frontend/view-model.js';
 
 const threadStopper = createThreadStopController();
 
@@ -78,6 +78,7 @@ app.use('/api/local', async (req, res) => {
   }
 });
 app.get('/api/health', (req, res) => res.json({ ok: true, mode: demo ? 'demo' : 'local' }));
+app.get('/api/topics', (req, res) => res.json(topicSuggestions(process.env.RESEARCH_TOPICS)));
 app.get('/api/reports', wrap(async (req, res) => res.json(await store.list())));
 
 app.post('/api/reports', wrap(async (req, res) => {

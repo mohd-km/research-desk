@@ -20,13 +20,13 @@ const sampleReports = [
   { id: '3', title: 'Draft outline', topic: 'systems', draft: true, pinned: false, updatedAt: 400, body: '# Draft outline\n\nWorking brief.' },
 ];
 
-test('TOPIC_CANON has 9 canonical tags and normalizes legacy topics cleanly', () => {
+test('starter suggestions preserve your topic', () => {
   assert.equal(TOPIC_CANON.length, 9);
-  assert.equal(normalizeTopic('energy'), 'physics & energy');
-  assert.equal(normalizeTopic('systems'), 'computing & ai');
-  assert.equal(normalizeTopic('knowledge'), 'tools');
+  assert.equal(normalizeTopic('energy'), 'energy');
+  assert.equal(normalizeTopic('systems'), 'systems');
+  assert.equal(normalizeTopic('knowledge'), 'knowledge');
   assert.equal(normalizeTopic(''), 'tools');
-  assert.equal(normalizeTopic('unknown-tag'), 'tools');
+  assert.equal(normalizeTopic('unknown-tag'), 'unknown-tag');
   assert.equal(topicOf({ title: 'No topic' }), 'tools');
   assert.equal(reportScopeKey('abc-123'), 'research:abc-123');
 });
@@ -36,9 +36,9 @@ test('visibleReports keeps drafts hidden unless draft filter is selected and sup
   assert.deepEqual(visibleReports(sampleReports, { status: 'pinned' }).map(r => r.id), ['1']);
   assert.deepEqual(visibleReports(sampleReports, { status: 'draft' }).map(r => r.id), ['3']);
   assert.deepEqual(visibleReports(sampleReports, { status: 'all', sort: 'name' }).map(r => r.id), ['2', '1']);
-  assert.deepEqual(visibleReports(sampleReports, { status: 'all', topic: 'physics & energy' }).map(r => r.id), ['1']);
+  assert.deepEqual(visibleReports(sampleReports, { status: 'all', topic: 'energy' }).map(r => r.id), ['1']);
   assert.deepEqual(visibleReports(sampleReports, { status: 'all', query: 'solar' }).map(r => r.id), ['1']);
-  assert.deepEqual(topicsOf(sampleReports).map(t => t.name), ['physics & energy', 'tools']);
+  assert.deepEqual(topicsOf(sampleReports).map(t => t.name), ['energy', 'knowledge']);
 });
 
 test('splitEvidence, extractLeadCharts and sectionsOf support charts-first framing and stable TOC slugs', () => {
