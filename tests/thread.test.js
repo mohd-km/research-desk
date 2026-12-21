@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { completeReportQuestion } from '../server/engine.js';
-import { answerThread, cleanAttachments, latestEntry, replyContext, threadEntries } from '../server/thread.js';
+import { answerThread, assertScopeKey, cleanAttachments, createThreadStopController, latestEntry, normalizeNode, normalizeTier, replyContext, threadEntries } from '../server/thread.js';
 
 test('a reply follows the selected message and its ancestors across legacy and new exchanges', () => {
   const entries = threadEntries({ thread: [
@@ -68,4 +68,27 @@ test('attachments and latest-entry checks reject invalid changes', () => {
   assert.throws(() => cleanAttachments([{ name: 'x', text: 'x'.repeat(200001) }]), /too large/);
   assert.equal(latestEntry([{ id: 'a' }, { id: 'b' }], 'b').id, 'b');
   assert.throws(() => latestEntry([{ id: 'a' }, { id: 'b' }], 'a'), /latest/);
+});
+
+test('scopeKey isolation, Option A tier/node validation, and thread stop controller work deterministically', async () => {
+  assert.equal(assertScopeKey('rep-1', undefined), 'research:rep-1');
+  assert.equal(assertScopeKey('rep-1', 'research:rep-1'), 'research:rep-1');
+  assert.throws(() => assertScopeKey('rep-1', 'research:rep-2'), /mismatch/i);
+
+  assert.equal(normalizeTier('think'), 'think');
+  assert.equal(normalizeNode('pc'), 'pc');
+  assert.throws(() => normalizeTier('turbo'), /Invalid tier/);
+  assert.throws(() => normalizeNode('mars'), /Invalid node/);
+
+  const ans = await answerThread({ mode: 'ask', message: 'Check', context: [], report: 'Body', demo: true, tier: 'think', node: 'pc' });
+  assert.match(ans, /think · pc/);
+
+  const stopper = createThreadStopController();
+  const ctrl = stopper.start('research:rep-1');
+  assert.equal(stopper.isActive('research:rep-1'), true);
+  const res = stopper.stop('research:rep-1');
+  assert.deepEqual(res, { stopped: true, scopeKey: 'research:rep-1', hadActive: true });
+  assert.equal(ctrl.signal.aborted, true);
+  assert.equal(stopper.isActive('research:rep-1'), false);
+  await assert.rejects(() => answerThread({ mode: 'ask', message: 'Check', context: [], report: 'Body', demo: true, signal: ctrl.signal }), /stopped/i);
 });

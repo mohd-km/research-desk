@@ -12,19 +12,32 @@ Install dependencies, then run `npm run demo`. Demo mode uses fictional sample r
 
 The app listens on loopback and has no built-in sign-in. Keep it private. Do not expose it directly to the internet. Your `.env` and `data/` stay on your machine and are ignored by Git.
 
-## Single-tab Reports workspace & reader
+## Single-tab Reports workspace & charts-first reader
 
-The workspace opens directly into a single-tab **Reports** view with a serif header, report count badge, and a circular **+** button that opens the centered **New report** modal (including a yellow **Brainstorm** lightbulb to start a draft brief, file attachments, **Brief / Deep** depth, and **Auto / Fast / Think** model tiers).
+The workspace opens directly into a single-tab **Reports** view with a serif header, report count badge, and a circular **+** button that opens the centered **New report** modal (including a **Brainstorm** button to start a draft brief, file attachments, **Brief / Deep** depth, and the **Option A Input Engine** routing trigger).
 
-Filter and scan reports with the wide search box, compact lowercase sort (`latest updated`, `name a-z`), and single-row glowing-dot pills (`all`, `draft`, `pinned`, plus a topic dropdown). Drafts stay out of the main list and appear only when `draft` is selected. Each card shows a serif title, glowing lowercase topic pill, short summary, `Updated` pill, three square icon actions (Read, Pin, Download), and a monochrome `...` menu with confirmation modals for saving offline/PDF, downloading Markdown, turning into a draft, or deleting.
+Filter and scan reports across a responsive **3-column desktop card grid** (2 columns on tablet, 1 column on mobile) using the search box, sort dropdown (`latest updated`, `name a-z`), glowing-dot status pills (`all`, `draft`, `pinned`), and the **9-tag canonical topic taxonomy** (`tools`, `computing & ai`, `physics & energy`, `economics`, `psychology`, `biology`, `math & logic`, `industry`, `history`). Drafts stay out of the main list and appear only when `draft` is selected. Each card shows a serif title, topic pill, short summary, `Updated` pill, three square icon actions (Read, Pin, Download), and a `...` menu backed by custom accessible confirmation modals (zero native browser `alert`/`confirm` dialogs) for saving offline/PDF, downloading Markdown, turning into a draft, or deleting.
 
-Inside a report, the sticky locked header includes a segregated section-jump TOC pill bar and a monochrome `...` menu. Any `Sources`, `References`, or `Evidence` section is separated into a **Sources & evidence** boundary at the bottom of the report.
+Inside a report, the sticky header includes a section-jump TOC pill bar and a `...` menu. Reports use **charts-first framing**: inline SVG visuals surface in a dedicated lead visual block at the top of the article ahead of prose sections, while `Sources`, `References`, or `Evidence` sections separate cleanly into the **Sources & evidence** boundary at the bottom.
 
-## Unified Input Engine (Ask | Modify & History)
+## Option A Input Engine (Ask | Modify, scoped chats & Stop)
 
-At the bottom of the reader, a centered **Ask | Modify** pill toggle sits above the unified Input Engine composer. **Ask** answers questions about the report (or helps sharpen a draft brief); **Modify** revises the Markdown report in place. **History** opens the full conversation with delivery ticks, swipe or button quoted replies, in-place Edit and Retry on the latest message, text file attachments, and two-tap Clear (keeping the report and any applied edits).
+At the bottom of the reader, a centered **Ask | Modify** pill toggle sits above the **Option A Input Engine** composer:
+- **Zero-clutter default (`Auto`)**: opens a compact 2-tap opt-in popover for **Mode** (`Auto` | `Fast` | `Think`) and **Node** (`Auto` | `Cloud` | `PC`), updating the trigger label (for example `Auto`, `Think`, `PC`, or `Think · PC`).
+- **Universal Stop button**: cancels an in-flight request immediately via client `AbortController` and `POST /api/reports/:id/thread/stop`, restoring idle state cleanly.
+- **Strict per-report `scopeKey` isolation**: every send, edit, retry, and stop call carries `scopeKey: research:<reportId>`, validated on the server so report conversations never bleed across reports.
+- **History**: opens the full conversation with delivery ticks, swipe or button quoted replies, in-place Edit and Retry on the latest message, text file attachments, and a custom confirmation modal for clearing history (keeping the report and any applied edits).
 
 With a server-side `GEMINI_API_KEY`, Ask sends the current report, question, and any quoted thread to the Gemini API for a short answer. Set `GEMINI_QA_MODEL` to override the default Flash-Lite model. Requests that need tools, edits, or a fallback go to the configured CLI agents in provider order. If the order has no CLI, the fallback is the Gemini CLI. The public demo uses sample responses.
+
+## Connecting with sibling tools
+
+Research Desk works standalone on localhost and connects cleanly with sibling open-source tools in the Digital Brain stack:
+- **[Input Engine](https://github.com/mohd-km/input-engine)** ([demo](https://input.mohammed-km.in)): shares the Option A composer contract (`Auto` default + opt-in `Fast`/`Think` & `Cloud`/`PC`, universal Stop, and `scopeKey` isolation).
+- **[Memory Hub](https://github.com/mohd-km/memory-hub)** ([demo](https://hub.mohammed-km.in)): shares the `LOCAL_HUB_DIR` quick-task board so research tasks route from Memory Hub straight into a new report draft.
+- **[Build Pipeline](https://github.com/mohd-km/build-pipeline)** ([demo](https://builder.mohammed-km.in)): turn validated research conclusions into a staged software project via the shared Hub task board.
+- **[Agent Intent Router](https://github.com/mohd-km/agent-intent-router)** ([demo](https://router.mohammed-km.in)): routes incoming prompts into research workflows deterministically before launching deep synthesis.
+- **[Multi-Node Agent Engine](https://github.com/mohd-km/agent-engine)** ([demo](https://engine.mohammed-km.in)): provides multi-provider failover and remote PC/cloud compute workers for deep reports.
 
 ## Providers and failover
 
