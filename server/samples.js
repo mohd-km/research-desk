@@ -3,17 +3,16 @@ const chart = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 220" rol
 export const samples = [
   {
     title: 'Community solar: a practical overview',
-    topic: 'energy',
+    topic: 'physics & energy',
     draft: false,
     body: `# Community solar: a practical overview
 
 > Fictional example for demonstration. The numbers below are illustrative and are not evidence.
 
+${chart}
+
 ## The idea
 Community solar lets several households share the benefits of a solar installation. A program's design matters as much as its equipment: allocation, maintenance and billing all shape the outcome.
-
-## Illustrative capacity
-${chart}
 
 ## What to investigate
 - Local eligibility and grid rules.
@@ -26,17 +25,16 @@ ${chart}
   },
   {
     title: 'Designing a calmer digital library',
-    topic: 'knowledge',
+    topic: 'tools',
     draft: false,
     body: `# Designing a calmer digital library
 
 > Fictional example for demonstration; figures are illustrative.
 
+${chart}
+
 ## Key finding
 A small, searchable collection can be easier to use when capture, review and retrieval have distinct purposes.
-
-## Illustrative comparison
-${chart}
 
 ## Suggested approach
 1. Capture useful items with a short reason.
@@ -48,7 +46,7 @@ ${chart}
   },
   {
     title: 'Local coding agents for offline research',
-    topic: 'systems',
+    topic: 'computing & ai',
     draft: true,
     body: `# Local coding agents for offline research
 

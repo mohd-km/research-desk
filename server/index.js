@@ -9,7 +9,10 @@ import { localFeatures } from './local-features.js';
 import { Store } from './store.js';
 import { complete, routeTier, researchPrompt } from './engine.js';
 import { samples } from './samples.js';
-import { answerThread, cleanAttachments, latestEntry, replyContext, threadEntries } from './thread.js';
+import { answerThread, assertScopeKey, cleanAttachments, createThreadStopController, latestEntry, normalizeNode, normalizeTier, replyContext, threadEntries } from './thread.js';
+import { normalizeTopic } from '../frontend/view-model.js';
+
+const threadStopper = createThreadStopController();
 
 const app = express();
 const demo = process.argv.includes('--demo');
@@ -86,7 +89,9 @@ app.post('/api/reports', wrap(async (req, res) => {
     throw Error('Invalid topics');
   }
   const cleanedFiles = cleanAttachments(attachments);
-  const resolvedTopic = String(topic || topics[0] || 'general').trim().toLowerCase() || 'general';
+  const resolvedTopic = normalizeTopic(topic || topics[0]);
+  const cleanTier = normalizeTier(tier);
+  const cleanNode = normalizeNode(req.body.node);
   const now = Date.now();
 
   if (draft) {
@@ -126,10 +131,10 @@ app.post('/api/reports', wrap(async (req, res) => {
       ? `\n\nReference attachments:\n${cleanedFiles.map(f => `--- ${f.name} ---\n${f.text.slice(0, 8000)}`).join('\n\n')}`
       : '';
     report.body = demo
-      ? `# ${report.title}\n\n> Simulated demo report (${depth}, ${tier}). Configure a CLI agent or API key for live research.\n\n## Key takeaways\n- Structured synthesis generated for "${report.title}".${cleanedFiles.length ? `\n- Referenced ${cleanedFiles.length} attached file(s): ${cleanedFiles.map(f => f.name).join(', ')}.` : ''}\n\n## Next steps\n- Identify reliable primary sources.\n- Compare evidence and record uncertainties.\n\n## Sources & evidence\n- Demo mode output. Run locally with a configured provider to inspect live evidence.`
+      ? `# ${report.title}\n\n> Simulated demo report (${depth}, ${cleanTier}${cleanNode !== 'auto' ? ` · ${cleanNode}` : ''}). Configure a CLI agent or API key for live research.\n\n## Key takeaways\n- Structured synthesis generated for "${report.title}".${cleanedFiles.length ? `\n- Referenced ${cleanedFiles.length} attached file(s): ${cleanedFiles.map(f => f.name).join(', ')}.` : ''}\n\n## Next steps\n- Identify reliable primary sources.\n- Compare evidence and record uncertainties.\n\n## Sources & evidence\n- Demo mode output. Run locally with a configured provider to inspect live evidence.`
       : await (async () => {
         const request = researchPrompt({ prompt: `${prompt}${attachBlock}`, topics: topics.length ? topics : [resolvedTopic], depth, charts });
-        const modelTier = routeTier(tier, depth, prompt);
+        const modelTier = routeTier(cleanTier, depth, prompt);
         return (depth === 'deep'
           ? await dispatchRemote({ prompt: request, tier: modelTier, ramBytes: Number(process.env.REMOTE_MIN_FREE_BYTES || 0) })
           : null) ?? await complete(request, modelTier);
@@ -161,7 +166,7 @@ app.patch('/api/reports/:id', wrap(async (req, res) => {
   res.json(await store.mutate(req.params.id, async report => {
     if (pinned !== undefined) report.pinned = pinned;
     if (draft !== undefined) report.draft = draft;
-    if (topic !== undefined) report.topic = topic.trim().toLowerCase() || 'general';
+    if (topic !== undefined) report.topic = normalizeTopic(topic);
     report.updatedAt = Date.now();
     return store.save(report);
   }));
@@ -172,32 +177,52 @@ app.delete('/api/reports/:id', wrap(async (req, res) => {
   res.status(204).end();
 }));
 
+app.post('/api/reports/:id/thread/stop', wrap(async (req, res) => {
+  const scopeKey = assertScopeKey(req.params.id, req.body?.scopeKey);
+  res.json(threadStopper.stop(scopeKey));
+}));
+
 app.post('/api/reports/:id/thread', wrap(async (req, res) => {
-  const { message, mode, replyTo, attachments } = req.body;
+  const { message, mode, replyTo, attachments, scopeKey, tier = 'auto', node = 'auto' } = req.body;
   const cleaned = cleanAttachments(attachments);
   if (typeof message !== 'string' || (!message.trim() && !cleaned.length) || message.length > 10000 ||
       !['ask', 'research', 'modify'].includes(mode) ||
       (replyTo != null && typeof replyTo !== 'string')) {
     throw Error('Invalid message, mode, or reply');
   }
+  const cleanScope = assertScopeKey(req.params.id, scopeKey);
+  const cleanTier = normalizeTier(tier);
+  const cleanNode = normalizeNode(node);
 
   res.json(await store.mutate(req.params.id, async report => {
     if (report.status !== 'ready') throw Error('Report is not ready');
     const entries = threadEntries(report);
     const context = replyContext(entries, replyTo);
     const cleanMsg = message.trim() || `Review attached file(s): ${cleaned.map(a => a.name).join(', ')}`;
-    const answer = await answerThread({
-      mode,
-      message: cleanMsg,
-      context,
-      report: report.body,
-      demo,
-      attachments: cleaned,
-      draft: Boolean(report.draft),
-    });
+    const controller = threadStopper.start(cleanScope);
+    let answer;
+    try {
+      answer = await answerThread({
+        mode,
+        message: cleanMsg,
+        context,
+        report: report.body,
+        demo,
+        attachments: cleaned,
+        draft: Boolean(report.draft),
+        tier: cleanTier,
+        node: cleanNode,
+        signal: controller.signal,
+      });
+    } finally {
+      threadStopper.finish(cleanScope, controller);
+    }
     report.thread = [...entries, {
       id: randomUUID(),
+      scopeKey: cleanScope,
       mode,
+      tier: cleanTier,
+      node: cleanNode,
       message: cleanMsg,
       replyTo: replyTo ?? null,
       attachments: cleaned.map(a => ({ name: a.name, size: a.text.length })),
@@ -211,26 +236,41 @@ app.post('/api/reports/:id/thread', wrap(async (req, res) => {
 }));
 
 app.patch('/api/reports/:id/thread/:entryId', wrap(async (req, res) => {
-  const { message } = req.body;
+  const { message, scopeKey, tier = 'auto', node = 'auto' } = req.body;
   if (typeof message !== 'string' || !message.trim() || message.length > 10000) {
     throw Error('Enter an updated message');
   }
+  const cleanScope = assertScopeKey(req.params.id, scopeKey);
+  const cleanTier = normalizeTier(tier);
+  const cleanNode = normalizeNode(node);
   res.json(await store.mutate(req.params.id, async report => {
     if (report.status !== 'ready') throw Error('Report is not ready');
     const entries = threadEntries(report);
     const target = latestEntry(entries, req.params.entryId);
     const prior = entries.slice(0, -1);
     const context = replyContext(prior, target.replyTo);
-    const answer = await answerThread({
-      mode: target.mode,
-      message: message.trim(),
-      context,
-      report: report.body,
-      demo,
-      draft: Boolean(report.draft),
-    });
+    const controller = threadStopper.start(cleanScope);
+    let answer;
+    try {
+      answer = await answerThread({
+        mode: target.mode,
+        message: message.trim(),
+        context,
+        report: report.body,
+        demo,
+        draft: Boolean(report.draft),
+        tier: cleanTier,
+        node: cleanNode,
+        signal: controller.signal,
+      });
+    } finally {
+      threadStopper.finish(cleanScope, controller);
+    }
     const updatedEntry = {
       ...target,
+      scopeKey: cleanScope,
+      tier: cleanTier,
+      node: cleanNode,
       message: message.trim(),
       editedAt: Date.now(),
       answer: target.mode === 'modify' ? 'Report updated.' : answer,
@@ -243,22 +283,38 @@ app.patch('/api/reports/:id/thread/:entryId', wrap(async (req, res) => {
 }));
 
 app.post('/api/reports/:id/thread/:entryId/retry', wrap(async (req, res) => {
+  const { scopeKey, tier, node } = req.body || {};
+  const cleanScope = assertScopeKey(req.params.id, scopeKey);
   res.json(await store.mutate(req.params.id, async report => {
     if (report.status !== 'ready') throw Error('Report is not ready');
     const entries = threadEntries(report);
     const target = latestEntry(entries, req.params.entryId);
     const prior = entries.slice(0, -1);
     const context = replyContext(prior, target.replyTo);
-    const answer = await answerThread({
-      mode: target.mode,
-      message: target.message,
-      context,
-      report: report.body,
-      demo,
-      draft: Boolean(report.draft),
-    });
+    const cleanTier = normalizeTier(tier ?? target.tier ?? 'auto');
+    const cleanNode = normalizeNode(node ?? target.node ?? 'auto');
+    const controller = threadStopper.start(cleanScope);
+    let answer;
+    try {
+      answer = await answerThread({
+        mode: target.mode,
+        message: target.message,
+        context,
+        report: report.body,
+        demo,
+        draft: Boolean(report.draft),
+        tier: cleanTier,
+        node: cleanNode,
+        signal: controller.signal,
+      });
+    } finally {
+      threadStopper.finish(cleanScope, controller);
+    }
     const updatedEntry = {
       ...target,
+      scopeKey: cleanScope,
+      tier: cleanTier,
+      node: cleanNode,
       retriedAt: Date.now(),
       answer: target.mode === 'modify' ? 'Report updated.' : answer,
     };

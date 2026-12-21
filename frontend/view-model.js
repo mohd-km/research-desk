@@ -3,8 +3,87 @@
 const PALETTE = ['#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#14b8a6', '#f97316', '#818cf8', '#f43f5e', '#06b6d4'];
 const EVIDENCE_HEADING = /^(sources?|references?|citations?|evidence|bibliography|sources\s*(and|&)\s*evidence)\b/i;
 
+export const TOPIC_CANON = [
+  'tools',
+  'computing & ai',
+  'physics & energy',
+  'economics',
+  'psychology',
+  'biology',
+  'math & logic',
+  'industry',
+  'history',
+];
+
+const TOPIC_ALIASES = new Map([
+  ['tools', 'tools'],
+  ['knowledge', 'tools'],
+  ['productivity', 'tools'],
+  ['workflow', 'tools'],
+  ['general', 'tools'],
+  ['computing & ai', 'computing & ai'],
+  ['computing', 'computing & ai'],
+  ['ai', 'computing & ai'],
+  ['systems', 'computing & ai'],
+  ['software', 'computing & ai'],
+  ['tech', 'computing & ai'],
+  ['physics & energy', 'physics & energy'],
+  ['physics', 'physics & energy'],
+  ['energy', 'physics & energy'],
+  ['solar', 'physics & energy'],
+  ['climate', 'physics & energy'],
+  ['economics', 'economics'],
+  ['finance', 'economics'],
+  ['markets', 'economics'],
+  ['economy', 'economics'],
+  ['psychology', 'psychology'],
+  ['behavior', 'psychology'],
+  ['cognition', 'psychology'],
+  ['biology', 'biology'],
+  ['health', 'biology'],
+  ['medicine', 'biology'],
+  ['math & logic', 'math & logic'],
+  ['math', 'math & logic'],
+  ['logic', 'math & logic'],
+  ['statistics', 'math & logic'],
+  ['industry', 'industry'],
+  ['business', 'industry'],
+  ['manufacturing', 'industry'],
+  ['history', 'history'],
+  ['policy', 'history'],
+]);
+
+export function normalizeTopic(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  if (!key) return 'tools';
+  if (TOPIC_ALIASES.has(key)) return TOPIC_ALIASES.get(key);
+  if (key.includes('ai') || key.includes('comput') || key.includes('system') || key.includes('code')) return 'computing & ai';
+  if (key.includes('energ') || key.includes('physic') || key.includes('solar') || key.includes('grid')) return 'physics & energy';
+  if (key.includes('econ') || key.includes('financ') || key.includes('market')) return 'economics';
+  if (key.includes('psych') || key.includes('mind') || key.includes('attention')) return 'psychology';
+  if (key.includes('bio') || key.includes('health') || key.includes('med')) return 'biology';
+  if (key.includes('math') || key.includes('logic') || key.includes('stat')) return 'math & logic';
+  if (key.includes('industr') || key.includes('supply') || key.includes('manu')) return 'industry';
+  if (key.includes('hist') || key.includes('archive')) return 'history';
+  return 'tools';
+}
+
+export function reportScopeKey(reportId) {
+  return `research:${String(reportId || '').trim()}`;
+}
+
+export function extractLeadCharts(markdown) {
+  const src = String(markdown ?? '');
+  const charts = [];
+  const body = src.replace(/<svg[\s\S]*?<\/svg>/gi, match => {
+    charts.push(match.trim());
+    return '';
+  }).replace(/\n{3,}/g, '\n\n').trim();
+  return { charts, body };
+}
+
 export function topicOf(report) {
-  return String(report.topic || report.topics?.[0] || 'general').trim().toLowerCase() || 'general';
+  return normalizeTopic(report?.topic || report?.topics?.[0]);
 }
 
 export function topicColor(topic) {

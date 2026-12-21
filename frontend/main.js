@@ -2,8 +2,11 @@ import { bindComposer, callbackControl, hubButton, ideaButton, setComposerText }
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import {
+  TOPIC_CANON,
   checkAttachments,
+  extractLeadCharts,
   relativeTime,
+  reportScopeKey,
   sectionsOf,
   splitEvidence,
   summaryOf,
@@ -18,12 +21,77 @@ import './style.css';
 const root = document.querySelector('#app');
 let reports = [];
 let activeId = null;
+let activeAbort = null;
 let statusFilter = 'all';
 let topicFilter = 'all';
 let searchQuery = '';
 let sortMode = 'updated';
 let theme = localStorage.getItem('theme') || 'light';
 document.documentElement.dataset.theme = theme;
+
+function formatOptionALabel(tier, node) {
+  const parts = [];
+  if (tier === 'fast') parts.push('Fast');
+  else if (tier === 'think') parts.push('Think');
+  if (node === 'cloud') parts.push('Cloud');
+  else if (node === 'pc') parts.push('PC');
+  return parts.length ? parts.join(' · ') : 'Auto';
+}
+
+function optionAControlHtml(prefix, tier = 'auto', node = 'auto') {
+  return `
+    <div class="opt-a-wrap" data-opta-wrap="${prefix}">
+      <button type="button" class="ie-pill-btn opt-a-trigger" id="${prefix}-opta-btn" aria-expanded="false" aria-haspopup="dialog" title="Routing mode and compute node">${esc(formatOptionALabel(tier, node))}</button>
+      <div class="opt-a-popover" id="${prefix}-opta-pop" hidden>
+        <div class="opt-a-group">
+          <span class="opt-a-label">Mode</span>
+          <div class="seg-toggle" role="group" aria-label="Mode">
+            <button type="button" data-opta-tier="auto" class="${tier === 'auto' ? 'is-active' : ''}">Auto</button>
+            <button type="button" data-opta-tier="fast" class="${tier === 'fast' ? 'is-active' : ''}">Fast</button>
+            <button type="button" data-opta-tier="think" class="${tier === 'think' ? 'is-active' : ''}">Think</button>
+          </div>
+        </div>
+        <div class="opt-a-group">
+          <span class="opt-a-label">Node</span>
+          <div class="seg-toggle" role="group" aria-label="Node">
+            <button type="button" data-opta-node="auto" class="${node === 'auto' ? 'is-active' : ''}">Auto</button>
+            <button type="button" data-opta-node="cloud" class="${node === 'cloud' ? 'is-active' : ''}">Cloud</button>
+            <button type="button" data-opta-node="pc" class="${node === 'pc' ? 'is-active' : ''}">PC</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  `;
+}
+
+function bindOptionAControl(container, prefix, state) {
+  const btn = container.querySelector(`#${prefix}-opta-btn`);
+  const pop = container.querySelector(`#${prefix}-opta-pop`);
+  if (!btn || !pop) return;
+  const sync = () => {
+    btn.textContent = formatOptionALabel(state.tier, state.node);
+    btn.classList.toggle('is-opted', state.tier !== 'auto' || state.node !== 'auto');
+    pop.querySelectorAll('[data-opta-tier]').forEach(b => b.classList.toggle('is-active', b.dataset.optaTier === state.tier));
+    pop.querySelectorAll('[data-opta-node]').forEach(b => b.classList.toggle('is-active', b.dataset.optaNode === state.node));
+  };
+  btn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    const opening = pop.hidden;
+    document.querySelectorAll('.opt-a-popover').forEach(p => { p.hidden = true; });
+    pop.hidden = !opening;
+    btn.setAttribute('aria-expanded', String(opening));
+  });
+  pop.addEventListener('click', (e) => e.stopPropagation());
+  pop.querySelectorAll('[data-opta-tier]').forEach(b => b.addEventListener('click', () => {
+    state.tier = b.dataset.optaTier;
+    sync();
+  }));
+  pop.querySelectorAll('[data-opta-node]').forEach(b => b.addEventListener('click', () => {
+    state.node = b.dataset.optaNode;
+    sync();
+  }));
+  sync();
+}
 
 function fitResearchDock() {
   const vv = window.visualViewport;
@@ -49,10 +117,11 @@ const ICONS = {
 };
 
 async function api(url, options = {}) {
+  const signal = options.signal || AbortSignal.timeout(130000);
   const r = await fetch(url, {
     headers: { 'Content-Type': 'application/json' },
     ...options,
-    signal: AbortSignal.timeout(130000),
+    signal,
   });
   if (!r.ok) {
     let d = {};
@@ -110,6 +179,7 @@ function openNewReportModal(draft) {
 
   let depth = 'brief';
   let attachments = [];
+  const routeState = { tier: 'auto', node: 'auto' };
 
   const dialog = document.createElement('dialog');
   dialog.id = 'new-report-dialog';
@@ -134,17 +204,17 @@ function openNewReportModal(draft) {
             <button type="button" data-depth="brief" class="is-active">Brief</button>
             <button type="button" data-depth="deep">Deep</button>
           </div>
-          <select id="new-tier" class="modal-select" aria-label="Model tier">
-            <option value="auto" selected>Auto</option>
-            <option value="fast">Fast</option>
-            <option value="think">Think</option>
+          ${optionAControlHtml('new', routeState.tier, routeState.node)}
+          <select id="new-topic" class="modal-select" aria-label="Topic">
+            ${TOPIC_CANON.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
           </select>
-          <input type="text" id="new-topic" class="topic-inline-input" placeholder="topic (optional)" maxlength="40" />
         </div>
         <button type="submit" class="btn-primary" id="new-generate-btn">Generate</button>
       </div>
     </form>
   `;
+
+  bindOptionAControl(dialog, 'new', routeState);
 
   const prompt = dialog.querySelector('#new-prompt');
   bindComposer(prompt, dialog.querySelector('#new-report-form'), 'research:new');
@@ -187,7 +257,6 @@ function openNewReportModal(draft) {
     const prompt = dialog.querySelector('#new-prompt').value.trim();
     if (!prompt) { dialog.querySelector('#new-prompt').focus(); return; }
     const topic = dialog.querySelector('#new-topic').value.trim().toLowerCase();
-    const tier = dialog.querySelector('#new-tier').value;
     const btn = dialog.querySelector('#new-generate-btn');
     btn.disabled = true;
     try {
@@ -199,7 +268,8 @@ function openNewReportModal(draft) {
           topics: topic ? [topic] : [],
           depth,
           charts: true,
-          tier,
+          tier: routeState.tier,
+          node: routeState.node,
           draft: asDraft,
           attachments,
         }),
@@ -251,7 +321,8 @@ function renderReportsView() {
   const visible = visibleReports(reports, { status: statusFilter, topic: topicFilter, query: searchQuery, sort: sortMode });
   const nonDraftCount = reports.filter(r => !r.draft).length;
   const draftCount = reports.filter(r => r.draft).length;
-  const topics = topicsOf(reports);
+  const topicCounts = new Map(topicsOf(reports).map(t => [t.name, t.count]));
+  const canonTopics = TOPIC_CANON.map(name => ({ name, count: topicCounts.get(name) || 0 }));
 
   root.innerHTML = `
     <header class="app-topbar">
@@ -296,7 +367,7 @@ function renderReportsView() {
           </button>
           <select id="topic-filter" class="topic-select-pill" aria-label="Filter by topic">
             <option value="all" ${topicFilter === 'all' ? 'selected' : ''}>all topics</option>
-            ${topics.map(t => `<option value="${esc(t.name)}" ${topicFilter === t.name ? 'selected' : ''}>${esc(t.name)} (${t.count})</option>`).join('')}
+            ${canonTopics.map(t => `<option value="${esc(t.name)}" ${topicFilter === t.name ? 'selected' : ''}>${esc(t.name)}${t.count ? ` (${t.count})` : ''}</option>`).join('')}
           </select>
         </div>
       </div>
@@ -449,8 +520,11 @@ function renderReaderView() {
   if (!report) { activeId = null; render(); return; }
 
   const ready = report.status === 'ready';
-  const { body, evidence } = splitEvidence(report.body);
+  const scopeKey = reportScopeKey(report.id);
+  const { body: rawBody, evidence } = splitEvidence(report.body);
+  const { charts: leadCharts, body } = extractLeadCharts(rawBody);
   const sections = sectionsOf(body);
+  const routeState = { tier: 'auto', node: 'auto' };
 
   root.innerHTML = `
     <div class="reader-shell">
@@ -486,6 +560,14 @@ function renderReaderView() {
       <main class="reader-article">
         <div id="notice" class="notice" role="status"></div>
         <article class="report-paper">
+          ${leadCharts.length ? `
+            <section class="lead-charts-block" id="lead-charts" aria-label="Key visual charts">
+              <div class="lead-charts-head">
+                <span class="evidence-badge">Key visuals</span>
+              </div>
+              <div class="lead-charts-grid">${leadCharts.map(svg => `<figure class="lead-chart-fig">${DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: false } })}</figure>`).join('')}</div>
+            </section>
+          ` : ''}
           <div class="markdown" id="report-body">${renderMarkdownWithIds(body)}</div>
           <section class="evidence-box" id="sources-evidence" aria-label="Sources and evidence">
             <div class="evidence-head">
@@ -516,13 +598,17 @@ function renderReaderView() {
               <div class="ie-toolbar-left">
                 <input type="file" id="ie-file-input" accept=".txt,.md,.csv,.json,text/*" multiple hidden />
                 <button type="button" class="sq-btn" id="ie-attach-btn" title="Attach text files" aria-label="Attach files" ${ready ? '' : 'disabled'}>${ICONS.clip}</button>
+                ${optionAControlHtml('dock', routeState.tier, routeState.node)}
                 <button type="button" class="ie-pill-btn" id="open-history">
                   ${ICONS.history}<span>History</span>
                   <span class="ie-count" id="history-count" ${(report.thread?.length || 0) ? '' : 'hidden'}>${(report.thread?.length || 0) * 2}</span>
                 </button>
                 <p id="thread-status" class="ie-status" role="status"></p>
               </div>
-              <button type="submit" class="btn-primary" id="ie-send-btn" ${ready ? '' : 'disabled'}>Send</button>
+              <div class="ie-toolbar-right">
+                <button type="button" class="btn-stop" id="ie-stop-btn" hidden>Stop</button>
+                <button type="submit" class="btn-primary" id="ie-send-btn" ${ready ? '' : 'disabled'}>Send</button>
+              </div>
             </div>
           </form>
         </div>
@@ -546,30 +632,35 @@ function renderReaderView() {
   let replyTo = null;
   let editingEntryId = null;
   let attachments = [];
-  let confirmClear = false;
-  let clearTimer = null;
   let busy = false;
   let messageMap = new Map();
 
   const $ = s => document.querySelector(s);
   const input = $('#ie-input');
   const sendBtn = $('#ie-send-btn');
+  const stopBtn = $('#ie-stop-btn');
   const statusEl = $('#thread-status');
   const historyDialog = $('#history-dialog');
   const historyList = $('#history-messages');
   const clearBtn = $('#clear-history');
   const dockWrap = $('#dock-form-wrap');
 
+  bindOptionAControl(dockWrap, 'dock', routeState);
+
   function fitInput() {
     input.style.height = 'auto';
     input.style.height = `${Math.min(input.scrollHeight, 110)}px`;
   }
-  bindComposer(input, $('#thread-form'), 'research:' + report.id);
+  bindComposer(input, $('#thread-form'), scopeKey);
   input.addEventListener('input', fitInput);
   fitInput();
 
   $('.reader-top-right').prepend(callbackControl('report', report.id));
-  $('#reader-back').onclick = () => { activeId = null; render(); };
+  $('#reader-back').onclick = () => {
+    if (activeAbort) { activeAbort.abort(); activeAbort = null; }
+    activeId = null;
+    render();
+  };
   $('#reader-more-btn').onclick = (e) => {
     e.stopPropagation();
     const menu = $('#reader-more-menu');
@@ -696,13 +787,23 @@ function renderReaderView() {
     });
     historyList.querySelectorAll('[data-retry]').forEach(b => b.onclick = async () => {
       if (busy) return;
+      const controller = new AbortController();
+      activeAbort = controller;
       setBusy(true, 'Retrying...');
       try {
-        const updated = await api(`/api/reports/${encodeURIComponent(report.id)}/thread/${encodeURIComponent(b.dataset.retry)}/retry`, { method: 'POST', body: '{}' });
+        const updated = await api(`/api/reports/${encodeURIComponent(report.id)}/thread/${encodeURIComponent(b.dataset.retry)}/retry`, {
+          method: 'POST',
+          body: JSON.stringify({ scopeKey, tier: routeState.tier, node: routeState.node }),
+          signal: controller.signal,
+        });
         applyUpdatedReport(updated);
         statusEl.textContent = 'Retried';
-      } catch (err) { statusEl.textContent = err.message; }
-      finally { setBusy(false); }
+      } catch (err) {
+        statusEl.textContent = err.name === 'AbortError' ? 'Stopped' : err.message;
+      } finally {
+        if (activeAbort === controller) activeAbort = null;
+        setBusy(false);
+      }
     });
     // Swipe right on any bubble to quote-reply
     historyList.querySelectorAll('[data-msg-id]').forEach(el => {
@@ -733,7 +834,8 @@ function renderReaderView() {
     reports = reports.map(x => x.id === updated.id ? updated : x);
     if (report.body !== updated.body) {
       const split = splitEvidence(updated.body);
-      $('#report-body').innerHTML = renderMarkdownWithIds(split.body);
+      const { body: nextBody } = extractLeadCharts(split.body);
+      $('#report-body').innerHTML = renderMarkdownWithIds(nextBody);
     }
     report = updated;
     $('#reader-updated').textContent = `Updated ${relativeTime(report.updatedAt)}`;
@@ -743,10 +845,26 @@ function renderReaderView() {
   function setBusy(state, msg = '') {
     busy = state;
     sendBtn.disabled = !ready || state;
+    sendBtn.hidden = state;
+    stopBtn.hidden = !state;
     input.readOnly = state;
     clearBtn.disabled = state || !messageMap.size;
     if (msg) statusEl.textContent = msg;
   }
+
+  stopBtn.onclick = async () => {
+    if (activeAbort) {
+      activeAbort.abort();
+      activeAbort = null;
+    }
+    try {
+      await api(`/api/reports/${encodeURIComponent(report.id)}/thread/stop`, {
+        method: 'POST',
+        body: JSON.stringify({ scopeKey }),
+      });
+    } catch {}
+    setBusy(false, 'Stopped');
+  };
 
   $('#open-history').onclick = () => {
     $('#history-dock-slot').append(dockWrap);
@@ -758,33 +876,25 @@ function renderReaderView() {
     if (dockWrap.isConnected) $('#report-dock').append(dockWrap);
   });
 
-  clearBtn.onclick = async () => {
-    if (!confirmClear) {
-      confirmClear = true;
-      clearBtn.classList.add('confirm-clear');
-      clearBtn.textContent = 'Confirm clear?';
-      clearTimeout(clearTimer);
-      clearTimer = setTimeout(() => {
-        confirmClear = false;
-        clearBtn.classList.remove('confirm-clear');
-        clearBtn.textContent = 'Clear';
-      }, 3500);
-      return;
-    }
-    clearTimeout(clearTimer);
-    confirmClear = false;
-    clearBtn.classList.remove('confirm-clear');
-    clearBtn.textContent = 'Clear';
-    setBusy(true, 'Clearing...');
-    try {
-      const updated = await api(`/api/reports/${encodeURIComponent(report.id)}/thread`, { method: 'DELETE' });
-      replyTo = null;
-      editingEntryId = null;
-      syncBanner();
-      applyUpdatedReport(updated);
-      statusEl.textContent = 'History cleared';
-    } catch (err) { statusEl.textContent = err.message; }
-    finally { setBusy(false); }
+  clearBtn.onclick = () => {
+    confirmAction({
+      title: 'Clear conversation history?',
+      message: 'Remove all messages in this report thread? Your report and applied edits will stay intact.',
+      confirmLabel: 'Clear history',
+      danger: true,
+      onConfirm: async () => {
+        setBusy(true, 'Clearing...');
+        try {
+          const updated = await api(`/api/reports/${encodeURIComponent(report.id)}/thread`, { method: 'DELETE' });
+          replyTo = null;
+          editingEntryId = null;
+          syncBanner();
+          applyUpdatedReport(updated);
+          statusEl.textContent = 'History cleared';
+        } catch (err) { statusEl.textContent = err.message; }
+        finally { setBusy(false); }
+      },
+    });
   };
 
   $('#thread-form').onsubmit = async (e) => {
@@ -794,17 +904,21 @@ function renderReaderView() {
     const currentEdit = editingEntryId;
     const currentReply = replyTo;
     const currentFiles = [...attachments];
+    const controller = new AbortController();
+    activeAbort = controller;
 
     setBusy(true, currentEdit ? 'Updating...' : (mode === 'modify' ? 'Revising report...' : 'Answering...'));
     try {
       const updated = currentEdit
         ? await api(`/api/reports/${encodeURIComponent(report.id)}/thread/${encodeURIComponent(currentEdit)}`, {
             method: 'PATCH',
-            body: JSON.stringify({ message }),
+            body: JSON.stringify({ message, scopeKey, tier: routeState.tier, node: routeState.node }),
+            signal: controller.signal,
           })
         : await api(`/api/reports/${encodeURIComponent(report.id)}/thread`, {
             method: 'POST',
-            body: JSON.stringify({ message, mode, replyTo: currentReply, attachments: currentFiles }),
+            body: JSON.stringify({ message, mode, replyTo: currentReply, attachments: currentFiles, scopeKey, tier: routeState.tier, node: routeState.node }),
+            signal: controller.signal,
           });
       setComposerText(input, '');
       replyTo = null;
@@ -815,8 +929,9 @@ function renderReaderView() {
       applyUpdatedReport(updated);
       statusEl.textContent = mode === 'modify' ? 'Report updated ✓✓' : 'Answered ✓✓';
     } catch (err) {
-      statusEl.textContent = err.message;
+      statusEl.textContent = err.name === 'AbortError' ? 'Stopped' : err.message;
     } finally {
+      if (activeAbort === controller) activeAbort = null;
       setBusy(false);
     }
   };
@@ -826,6 +941,7 @@ function renderReaderView() {
 
 document.addEventListener('click', () => {
   document.querySelectorAll('.more-menu').forEach(m => { m.hidden = true; });
+  document.querySelectorAll('.opt-a-popover').forEach(p => { p.hidden = true; });
 });
 
 function render() {
