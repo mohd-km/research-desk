@@ -1,31 +1,116 @@
 // Pure helpers for the Reports view and reader. No DOM access, so they run under node --test.
 
-const PALETTE = ['#3b82f6', '#10b981', '#f59e0b', '#a855f7', '#14b8a6', '#f97316', '#818cf8', '#f43f5e', '#06b6d4'];
+export const TOPIC_CANON = Object.freeze([
+  'tools',
+  'computing & ai',
+  'physics & energy',
+  'economics',
+  'psychology',
+  'biology',
+  'math & logic',
+  'industry',
+  'history',
+]);
+
+export const TOPIC_COLORS = Object.freeze({
+  'tools': '#4b6357',
+  'computing & ai': '#3b82f6',
+  'physics & energy': '#f59e0b',
+  'economics': '#10b981',
+  'psychology': '#a855f7',
+  'biology': '#14b8a6',
+  'math & logic': '#818cf8',
+  'industry': '#f97316',
+  'history': '#f43f5e',
+});
+
+const TOPIC_ALIASES = Object.freeze({
+  tools: 'tools',
+  knowledge: 'tools',
+  general: 'tools',
+  productivity: 'tools',
+  'computing & ai': 'computing & ai',
+  computing: 'computing & ai',
+  ai: 'computing & ai',
+  systems: 'computing & ai',
+  software: 'computing & ai',
+  tech: 'computing & ai',
+  'physics & energy': 'physics & energy',
+  physics: 'physics & energy',
+  energy: 'physics & energy',
+  climate: 'physics & energy',
+  economics: 'economics',
+  'economics & finance': 'economics',
+  finance: 'economics',
+  markets: 'economics',
+  strategy: 'economics',
+  psychology: 'psychology',
+  'psychology & behavior': 'psychology',
+  behavior: 'psychology',
+  cognitive: 'psychology',
+  biology: 'biology',
+  bio: 'biology',
+  health: 'biology',
+  medicine: 'biology',
+  'math & logic': 'math & logic',
+  math: 'math & logic',
+  logic: 'math & logic',
+  industry: 'industry',
+  manufacturing: 'industry',
+  'supply chain': 'industry',
+  history: 'history',
+});
+
 const EVIDENCE_HEADING = /^(sources?|references?|citations?|evidence|bibliography|sources\s*(and|&)\s*evidence)\b/i;
 
+export function normalizeTopic(raw) {
+  const key = String(raw || '').trim().toLowerCase();
+  if (!key) return 'tools';
+  return TOPIC_ALIASES[key] || (TOPIC_CANON.includes(key) ? key : 'tools');
+}
+
 export function topicOf(report) {
-  return String(report.topic || report.topics?.[0] || 'general').trim().toLowerCase() || 'general';
+  return normalizeTopic(report?.topic || report?.topics?.[0]);
 }
 
 export function topicColor(topic) {
-  let hash = 0;
-  for (const char of String(topic)) hash = (hash * 31 + char.codePointAt(0)) >>> 0;
-  return PALETTE[hash % PALETTE.length];
+  const canonical = normalizeTopic(topic);
+  return TOPIC_COLORS[canonical] || '#4b6357';
 }
 
 export function topicsOf(reports) {
   const counts = new Map();
-  for (const report of reports) if (!report.draft) counts.set(topicOf(report), (counts.get(topicOf(report)) ?? 0) + 1);
-  return [...counts].sort((a, b) => a[0].localeCompare(b[0])).map(([name, count]) => ({ name, count }));
+  for (const report of reports) {
+    if (!report.draft) {
+      const t = topicOf(report);
+      counts.set(t, (counts.get(t) ?? 0) + 1);
+    }
+  }
+  return TOPIC_CANON
+    .filter(name => counts.has(name))
+    .map(name => ({ name, count: counts.get(name) }));
+}
+
+export function reportScopeKey(reportId) {
+  const id = String(reportId || '').trim();
+  return id ? `research:report:${id}` : 'research:new';
+}
+
+export function optionALabel({ mode = 'auto', node = 'auto' } = {}) {
+  const m = mode === 'fast' ? 'Fast' : mode === 'think' ? 'Think' : '';
+  const n = node === 'pc' ? 'PC' : node === 'cloud' ? 'Cloud' : '';
+  if (m && n) return `${m} · ${n}`;
+  return m || n || 'Auto';
 }
 
 // Drafts stay out of every view except the draft pill.
 export function visibleReports(reports, { status = 'all', topic = 'all', query = '', sort = 'updated' } = {}) {
   const needle = query.trim().toLowerCase();
+  const targetTopic = topic === 'all' ? 'all' : normalizeTopic(topic);
   const rows = reports.filter(report => {
     if (status === 'draft' ? !report.draft : report.draft) return false;
     if (status === 'pinned' && !report.pinned) return false;
-    if (topic !== 'all' && topicOf(report) !== topic) return false;
+    if (targetTopic !== 'all' && topicOf(report) !== targetTopic) return false;
     if (!needle) return true;
     return `${report.title}\n${report.body ?? ''}\n${topicOf(report)}`.toLowerCase().includes(needle);
   });

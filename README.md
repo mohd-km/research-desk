@@ -14,15 +14,15 @@ The app listens on loopback and has no built-in sign-in. Keep it private. Do not
 
 ## Single-tab Reports workspace & reader
 
-The workspace opens directly into a single-tab **Reports** view with a serif header, report count badge, and a circular **+** button that opens the centered **New report** modal (including a yellow **Brainstorm** lightbulb to start a draft brief, file attachments, **Brief / Deep** depth, and **Auto / Fast / Think** model tiers).
+The workspace opens directly into a single-tab **Reports** view with a serif header, report count badge, and a circular **+** button that opens the centered **New report** modal (including a yellow **Brainstorm** button to start a draft brief, file attachments, **Brief / Deep** depth, **Auto / Fast / Think** mode, **Auto / Cloud / PC** compute node, and the canonical 9-tag topic selector).
 
-Filter and scan reports with the wide search box, compact lowercase sort (`latest updated`, `name a-z`), and single-row glowing-dot pills (`all`, `draft`, `pinned`, plus a topic dropdown). Drafts stay out of the main list and appear only when `draft` is selected. Each card shows a serif title, glowing lowercase topic pill, short summary, `Updated` pill, three square icon actions (Read, Pin, Download), and a monochrome `...` menu with confirmation modals for saving offline/PDF, downloading Markdown, turning into a draft, or deleting.
+Filter and scan reports with the wide search box, compact lowercase sort (`latest updated`, `name a-z`), and single-row glowing-dot pills (`all`, `draft`, `pinned`, plus a topic dropdown using the 9-tag canon: `tools`, `computing & ai`, `physics & energy`, `economics`, `psychology`, `biology`, `math & logic`, `industry`, `history`). Desktop displays a 3-column card grid (2 columns on tablet, 1 on phone). Drafts stay out of the main list and appear only when `draft` is selected. Each card shows a serif title, glowing lowercase topic pill, short summary, `Updated` pill, three square icon actions (Read, Pin, Download), and a monochrome `...` menu with custom in-app confirmation modals (zero native browser dialogs) for saving offline/PDF, downloading Markdown, turning into a draft, or deleting.
 
 Inside a report, the sticky locked header includes a segregated section-jump TOC pill bar and a monochrome `...` menu. Any `Sources`, `References`, or `Evidence` section is separated into a **Sources & evidence** boundary at the bottom of the report.
 
-## Unified Input Engine (Ask | Modify & History)
+## Option A Input Engine (Ask | Modify, Isolated Scopes & Stop)
 
-At the bottom of the reader, a centered **Ask | Modify** pill toggle sits above the unified Input Engine composer. **Ask** answers questions about the report (or helps sharpen a draft brief); **Modify** revises the Markdown report in place. **History** opens the full conversation with delivery ticks, swipe or button quoted replies, in-place Edit and Retry on the latest message, text file attachments, and two-tap Clear (keeping the report and any applied edits).
+At the bottom of the reader, a centered **Ask | Modify** pill toggle sits beside the **Option A** routing trigger (`Auto` by default, with 2-tap opt-in for `Mode`: `Auto` | `Fast` | `Think` and `Node`: `Auto` | `Cloud` | `PC`). Every report gets an isolated chat scope (`research:report:<id>`, following the `input-scope` pattern) so drafts, routing overrides, attachments, and threads never bleed across reports. **Ask** answers questions about the report (or helps sharpen a draft brief); **Modify** revises the Markdown report in place. A live **Stop** button cancels any in-flight turn (`AbortController` + `POST /api/reports/:id/stop`), and **History** opens the full conversation with delivery ticks, swipe or button quoted replies, in-place Edit and Retry on the latest message, text file attachments, and a custom confirmation modal for clearing history (keeping the report and any applied edits).
 
 With a server-side `GEMINI_API_KEY`, Ask sends the current report, question, and any quoted thread to the Gemini API for a short answer. Set `GEMINI_QA_MODEL` to override the default Flash-Lite model. Requests that need tools, edits, or a fallback go to the configured CLI agents in provider order. If the order has no CLI, the fallback is the Gemini CLI. The public demo uses sample responses.
 
@@ -58,15 +58,14 @@ flowchart LR
   D --> F[Export Markdown / A4 PDF / Digital Brain]
 ```
 
-## Part of the Digital Brain Architecture
+## Interconnections with sibling Digital Brain tools
 
-[Digital Brain Architecture](https://brain.mohammed-km.in/) maps both workflows.
+Each open-source repository runs independently on a single machine, and wires cleanly into sibling tools when you want a connected stack:
 
-[Memory Hub](https://hub.mohammed-km.in/), [Research Desk](https://desk.mohammed-km.in/) and [Build Pipeline](https://builder.mohammed-km.in/) share a cross-app Hub and quick-task routing. One Idea Recommendation Engine suggests tasks, projects, research and builds.
-
-In the connected system, one tap on the Three-Bar Pulse button in [Input Engine](https://input.mohammed-km.in/) morphs in-place into the [Live Voice Assistant](https://talk.mohammed-km.in/) liquid-silver WebRTC orb with active app context preloaded, while [Call Agent](https://call.mohammed-km.in/) handles three-lane PSTN phone calls with unified call + WhatsApp contact memory.
-
-Each open-source edition runs independently.
+- **[Input Engine](https://github.com/mohd-km/input-engine)** ([desk](https://input.mohammed-km.in)): Shares the Option A routing UX (`Auto` + opt-in `Fast`/`Think` & `Cloud`/`PC`), `scopeKey` (`research:report:<id>`) chat isolation, `Stop` hook, and custom confirmation modals.
+- **[Personal Agent Memory Hub](https://github.com/mohd-km/memory-hub)** ([demo](https://hub.mohammed-km.in)): Point both apps' `LOCAL_HUB_DIR` at the same folder to share the Local Hub task board, quick-task routing, and Idea Recommendation Engine across Memory, Research, and Build.
+- **[Software Build Pipeline](https://github.com/mohd-km/build-pipeline)** ([demo](https://builder.mohammed-km.in)): Promote a finished research brief directly into a Build Pipeline project spec via shared `LOCAL_HUB_DIR` routing or copyable Markdown exports.
+- **[Agent Intent Router](https://github.com/mohd-km/agent-intent-router)** ([demo](https://router.mohammed-km.in)): Routes incoming research questions and topic tags deterministically at zero LLM tokens before any report generation starts.
 
 Start with the full system map: **[Digital Brain Architecture (brain.mohammed-km.in)](https://brain.mohammed-km.in)**
 

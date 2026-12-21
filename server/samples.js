@@ -3,7 +3,7 @@ const chart = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 600 220" rol
 export const samples = [
   {
     title: 'Community solar: a practical overview',
-    topic: 'energy',
+    topic: 'physics & energy',
     draft: false,
     body: `# Community solar: a practical overview
 
@@ -26,7 +26,7 @@ ${chart}
   },
   {
     title: 'Designing a calmer digital library',
-    topic: 'knowledge',
+    topic: 'tools',
     draft: false,
     body: `# Designing a calmer digital library
 
@@ -48,7 +48,7 @@ ${chart}
   },
   {
     title: 'Local coding agents for offline research',
-    topic: 'systems',
+    topic: 'computing & ai',
     draft: true,
     body: `# Local coding agents for offline research
 

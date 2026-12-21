@@ -10,6 +10,9 @@ import { Store } from './store.js';
 import { complete, routeTier, researchPrompt } from './engine.js';
 import { samples } from './samples.js';
 import { answerThread, cleanAttachments, latestEntry, replyContext, threadEntries } from './thread.js';
+import { normalizeTopic, reportScopeKey } from '../frontend/view-model.js';
+
+const activeStops = new Set();
 
 const app = express();
 const demo = process.argv.includes('--demo');
@@ -86,7 +89,7 @@ app.post('/api/reports', wrap(async (req, res) => {
     throw Error('Invalid topics');
   }
   const cleanedFiles = cleanAttachments(attachments);
-  const resolvedTopic = String(topic || topics[0] || 'general').trim().toLowerCase() || 'general';
+  const resolvedTopic = normalizeTopic(topic || topics[0]);
   const now = Date.now();
 
   if (draft) {
@@ -161,7 +164,7 @@ app.patch('/api/reports/:id', wrap(async (req, res) => {
   res.json(await store.mutate(req.params.id, async report => {
     if (pinned !== undefined) report.pinned = pinned;
     if (draft !== undefined) report.draft = draft;
-    if (topic !== undefined) report.topic = topic.trim().toLowerCase() || 'general';
+    if (topic !== undefined) report.topic = normalizeTopic(topic);
     report.updatedAt = Date.now();
     return store.save(report);
   }));
@@ -172,14 +175,24 @@ app.delete('/api/reports/:id', wrap(async (req, res) => {
   res.status(204).end();
 }));
 
+app.post('/api/reports/:id/stop', wrap(async (req, res) => {
+  const scopeKey = typeof req.body?.inputScope === 'string' ? req.body.inputScope : reportScopeKey(req.params.id);
+  activeStops.add(scopeKey);
+  setTimeout(() => activeStops.delete(scopeKey), 10_000);
+  res.json({ ok: true, stopped: true, inputScope: scopeKey });
+}));
+
 app.post('/api/reports/:id/thread', wrap(async (req, res) => {
-  const { message, mode, replyTo, attachments } = req.body;
+  const { message, mode, replyTo, attachments, routing, inputScope } = req.body;
   const cleaned = cleanAttachments(attachments);
   if (typeof message !== 'string' || (!message.trim() && !cleaned.length) || message.length > 10000 ||
       !['ask', 'research', 'modify'].includes(mode) ||
       (replyTo != null && typeof replyTo !== 'string')) {
     throw Error('Invalid message, mode, or reply');
   }
+  const scopeKey = typeof inputScope === 'string' && inputScope.startsWith('research:') ? inputScope : reportScopeKey(req.params.id);
+  const routeMode = ['auto', 'fast', 'think'].includes(routing?.mode) ? routing.mode : 'auto';
+  const routeNode = ['auto', 'cloud', 'pc'].includes(routing?.node) ? routing.node : 'auto';
 
   res.json(await store.mutate(req.params.id, async report => {
     if (report.status !== 'ready') throw Error('Report is not ready');
@@ -198,6 +211,8 @@ app.post('/api/reports/:id/thread', wrap(async (req, res) => {
     report.thread = [...entries, {
       id: randomUUID(),
       mode,
+      inputScope: scopeKey,
+      routing: { mode: routeMode, node: routeNode },
       message: cleanMsg,
       replyTo: replyTo ?? null,
       attachments: cleaned.map(a => ({ name: a.name, size: a.text.length })),
