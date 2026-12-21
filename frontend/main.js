@@ -20,6 +20,7 @@ import './style.css';
 
 const root = document.querySelector('#app');
 let reports = [];
+let configuredTopics = TOPIC_CANON;
 let activeId = null;
 let activeAbort = null;
 let statusFilter = 'all';
@@ -205,9 +206,10 @@ function openNewReportModal(draft) {
             <button type="button" data-depth="deep">Deep</button>
           </div>
           ${optionAControlHtml('new', routeState.tier, routeState.node)}
-          <select id="new-topic" class="modal-select" aria-label="Topic">
-            ${TOPIC_CANON.map(t => `<option value="${esc(t)}">${esc(t)}</option>`).join('')}
-          </select>
+          <input id="new-topic" class="modal-select" aria-label="Topic" maxlength="60" list="report-topics" placeholder="Topic">
+          <datalist id="report-topics">
+            ${[...new Set([...configuredTopics, ...reports.map(topicOf)])].map(t => `<option value="${esc(t)}"></option>`).join('')}
+          </datalist>
         </div>
         <button type="submit" class="btn-primary" id="new-generate-btn">Generate</button>
       </div>
@@ -322,7 +324,7 @@ function renderReportsView() {
   const nonDraftCount = reports.filter(r => !r.draft).length;
   const draftCount = reports.filter(r => r.draft).length;
   const topicCounts = new Map(topicsOf(reports).map(t => [t.name, t.count]));
-  const canonTopics = TOPIC_CANON.map(name => ({ name, count: topicCounts.get(name) || 0 }));
+  const canonTopics = [...new Set([...configuredTopics, ...reports.map(topicOf)])].map(name => ({ name, count: topicCounts.get(name) || 0 }));
 
   root.innerHTML = `
     <header class="app-topbar">
@@ -950,7 +952,9 @@ function render() {
 }
 
 async function refresh() {
-  reports = await api('/api/reports');
+  [reports, configuredTopics] = await Promise.all([
+    api('/api/reports'), api('/api/topics').catch(() => TOPIC_CANON),
+  ]);
   render();
 }
 

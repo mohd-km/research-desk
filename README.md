@@ -16,7 +16,7 @@ The app listens on loopback and has no built-in sign-in. Keep it private. Do not
 
 The workspace opens directly into a single-tab **Reports** view with a serif header, report count badge, and a circular **+** button that opens the centered **New report** modal (including a **Brainstorm** button to start a draft brief, file attachments, **Brief / Deep** depth, and the **Option A Input Engine** routing trigger).
 
-Filter and scan reports across a responsive **3-column desktop card grid** (2 columns on tablet, 1 column on mobile) using the search box, sort dropdown (`latest updated`, `name a-z`), glowing-dot status pills (`all`, `draft`, `pinned`), and the **9-tag canonical topic taxonomy** (`tools`, `computing & ai`, `physics & energy`, `economics`, `psychology`, `biology`, `math & logic`, `industry`, `history`). Drafts stay out of the main list and appear only when `draft` is selected. Each card shows a serif title, topic pill, short summary, `Updated` pill, three square icon actions (Read, Pin, Download), and a `...` menu backed by custom accessible confirmation modals (zero native browser `alert`/`confirm` dialogs) for saving offline/PDF, downloading Markdown, turning into a draft, or deleting.
+Filter and scan reports across a responsive **3-column desktop card grid** (2 columns on tablet, 1 column on mobile) using the search box, sort dropdown (`latest updated`, `name a-z`), glowing-dot status pills (`all`, `draft`, `pinned`), and the editable report topics with starter suggestions. Drafts stay out of the main list and appear only when `draft` is selected. Each card shows a serif title, topic pill, short summary, `Updated` pill, three square icon actions (Read, Pin, Download), and a `...` menu backed by custom accessible confirmation modals (zero native browser `alert`/`confirm` dialogs) for saving offline/PDF, downloading Markdown, turning into a draft, or deleting.
 
 Inside a report, the sticky header includes a section-jump TOC pill bar and a `...` menu. Reports use **charts-first framing**: inline SVG visuals surface in a dedicated lead visual block at the top of the article ahead of prose sections, while `Sources`, `References`, or `Evidence` sections separate cleanly into the **Sources & evidence** boundary at the bottom.
 
@@ -128,3 +128,5 @@ handles the user's designated destination. Repeat clicks for the same context
 return its existing status across restarts. Keep the callback records intact
 and use a local filesystem that supports hard links and directory fsync. In
 demo mode, this button only records a simulated request.
+
+Set `RESEARCH_TOPICS` to a comma-separated list to replace the starter suggestions. Enter any topic in the report form. Existing topics stay available in the filter.
