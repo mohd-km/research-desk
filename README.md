@@ -8,21 +8,29 @@ The standalone edition grew out of the research workspace in the [Digital Brain 
 
 ## Try it
 
-Install dependencies, then run `npm run demo`. Demo mode uses fictional sample reports and needs no API keys. For regular use, run `npm run setup`, `npm run build`, then `npm start`.
+Install dependencies and build the frontend, then run `npm run demo`:
+
+```sh
+npm install
+npm run build
+npm run demo
+```
+
+Demo mode uses fictional sample reports and needs no API keys. For regular use, run `npm run setup`, `npm run build`, then `npm start`.
 
 The app listens on loopback and has no built-in sign-in. Keep it private. Do not expose it directly to the internet. Your `.env` and `data/` stay on your machine and are ignored by Git.
 
 ## Single-tab Reports workspace & charts-first reader
 
-The workspace opens directly into a single-tab **Reports** view with a serif header, report count badge, and a circular **+** button that opens the centered **New report** modal (including a **Brainstorm** button to start a draft brief, file attachments, **Brief / Deep** depth, and the **Option A Input Engine** routing trigger).
+The workspace opens directly into a single-tab **Reports** view with a serif header, report count badge, and a circular **+** button that opens the centered **New report** modal (including a **Brainstorm** button to start a draft brief, file attachments, **Brief / Deep** depth, and the **Input Engine** routing trigger).
 
 Filter and scan reports across a responsive **3-column desktop card grid** (2 columns on tablet, 1 column on mobile) using the search box, sort dropdown (`latest updated`, `name a-z`), glowing-dot status pills (`all`, `draft`, `pinned`), and the editable report topics with starter suggestions. Drafts stay out of the main list and appear only when `draft` is selected. Each card shows a serif title, topic pill, short summary, `Updated` pill, three square icon actions (Read, Pin, Download), and a `...` menu backed by custom accessible confirmation modals (zero native browser `alert`/`confirm` dialogs) for saving offline/PDF, downloading Markdown, turning into a draft, or deleting.
 
 Inside a report, the sticky header includes a section-jump TOC pill bar and a `...` menu. Reports use **charts-first framing**: inline SVG visuals surface in a dedicated lead visual block at the top of the article ahead of prose sections, while `Sources`, `References`, or `Evidence` sections separate cleanly into the **Sources & evidence** boundary at the bottom.
 
-## Option A Input Engine (Ask | Modify, scoped chats & Stop)
+## Input Engine (Ask | Modify, scoped chats & Stop)
 
-At the bottom of the reader, a centered **Ask | Modify** pill toggle sits above the **Option A Input Engine** composer:
+At the bottom of the reader, a centered **Ask | Modify** pill toggle sits above the **Input Engine** composer:
 - **Zero-clutter default (`Auto`)**: opens a compact 2-tap opt-in popover for **Mode** (`Auto` | `Fast` | `Think`) and **Node** (`Auto` | `Cloud` | `PC`), updating the trigger label (for example `Auto`, `Think`, `PC`, or `Think · PC`).
 - **Universal Stop button**: cancels an in-flight request immediately via client `AbortController` and `POST /api/reports/:id/thread/stop`, restoring idle state cleanly.
 - **Strict per-report `scopeKey` isolation**: every send, edit, retry, and stop call carries `scopeKey: research:<reportId>`, validated on the server so report conversations never bleed across reports.
@@ -33,7 +41,7 @@ With a server-side `GEMINI_API_KEY`, Ask sends the current report, question, and
 ## Connecting with sibling tools
 
 Research Desk works standalone on localhost and connects cleanly with sibling open-source tools in the Digital Brain stack:
-- **[Input Engine](https://github.com/mohd-km/input-engine)** ([demo](https://input.mohammed-km.in)): shares the Option A composer contract (`Auto` default + opt-in `Fast`/`Think` & `Cloud`/`PC`, universal Stop, and `scopeKey` isolation).
+- **[Input Engine](https://github.com/mohd-km/input-engine)** ([demo](https://input.mohammed-km.in)): shares the Input Engine composer contract (`Auto` default + opt-in `Fast`/`Think` & `Cloud`/`PC`, universal Stop, and `scopeKey` isolation).
 - **[Memory Hub](https://github.com/mohd-km/memory-hub)** ([demo](https://hub.mohammed-km.in)): shares the `LOCAL_HUB_DIR` quick-task board so research tasks route from Memory Hub straight into a new report draft.
 - **[Build Pipeline](https://github.com/mohd-km/build-pipeline)** ([demo](https://builder.mohammed-km.in)): turn validated research conclusions into a staged software project via the shared Hub task board.
 - **[Agent Intent Router](https://github.com/mohd-km/agent-intent-router)** ([demo](https://router.mohammed-km.in)): routes incoming prompts into research workflows deterministically before launching deep synthesis.
@@ -72,14 +80,6 @@ flowchart LR
 ```
 
 ## Part of the Digital Brain Architecture
-
-[Digital Brain Architecture](https://brain.mohammed-km.in/) maps both workflows.
-
-[Memory Hub](https://hub.mohammed-km.in/), [Research Desk](https://desk.mohammed-km.in/) and [Build Pipeline](https://builder.mohammed-km.in/) share a cross-app Hub and quick-task routing. One Idea Recommendation Engine suggests tasks, projects, research and builds.
-
-In the connected system, one tap on the Three-Bar Pulse button in [Input Engine](https://input.mohammed-km.in/) morphs in-place into the [Live Voice Assistant](https://talk.mohammed-km.in/) liquid-silver WebRTC orb with active app context preloaded, while [Call Agent](https://call.mohammed-km.in/) handles three-lane PSTN phone calls with unified call + WhatsApp contact memory.
-
-Each open-source edition runs independently.
 
 Start with the full system map: **[Digital Brain Architecture (brain.mohammed-km.in)](https://brain.mohammed-km.in)**
 
