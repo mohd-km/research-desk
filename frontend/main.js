@@ -17,6 +17,7 @@ import {
   visibleReports,
 } from './view-model.js';
 import './style.css';
+import { renderVisualReport, specFromMarkdown, nextView, VISUAL_REPORT_CSS } from './visual-report.js';
 
 const root = document.querySelector('#app');
 let reports = [];
@@ -346,7 +347,7 @@ function renderReportsView() {
           <h1>Reports</h1>
           <span class="count-badge" id="reports-count">${statusFilter === 'draft' ? draftCount : nonDraftCount}</span>
         </div>
-        <div class="report-actions"><span id="report-ideas"></span><button type="button" class="new-report-fab" id="open-new-report" title="New report" aria-label="New report">${ICONS.plus}</button></div>
+        <div class="report-actions"><span id="report-ideas"></span>${nonDraftCount >= 2 ? `<button type="button" class="theme-btn" id="open-merge-reports" title="Merge overlapping reports losslessly">Merge</button>` : ''}<button type="button" class="new-report-fab" id="open-new-report" title="New report" aria-label="New report">${ICONS.plus}</button></div>
       </div>
 
       <div class="toolbar-stack">
@@ -395,6 +396,7 @@ function renderReportsView() {
                 <div class="more-wrap">
                   <button type="button" class="sq-btn" data-more-btn="${esc(r.id)}" title="More actions" aria-label="More actions">${ICONS.more}</button>
                   <div class="more-menu" data-more-menu="${esc(r.id)}" hidden>
+                    <button type="button" class="more-item" data-act="promote" data-id="${esc(r.id)}">Promote to project</button>
                     <button type="button" class="more-item" data-act="offline" data-id="${esc(r.id)}">Save offline / PDF</button>
                     <button type="button" class="more-item" data-act="download" data-id="${esc(r.id)}">Download copy (.md)</button>
                     <button type="button" class="more-item" data-act="toggle-draft" data-id="${esc(r.id)}">${r.draft ? 'Publish from draft' : 'Turn into draft'}</button>
@@ -423,6 +425,8 @@ function renderReportsView() {
     render();
   };
   document.querySelector('#open-new-report').onclick = openNewReportModal;
+  const mergeBtn = document.querySelector('#open-merge-reports');
+  if (mergeBtn) mergeBtn.onclick = openMergeModal;
   document.querySelector('#search-input').oninput = (e) => {
     searchQuery = e.target.value;
     renderReportsView();
@@ -469,7 +473,101 @@ function renderReportsView() {
   });
 }
 
+// Reader view: 'report' (default) and 'pdf' use the Visual Report Spec renderer; 'classic' keeps the original reader.
+let readerView = (() => { try { return localStorage.getItem('desk.readerView') || 'report'; } catch { return 'report'; } })();
+function setReaderView(view) {
+  readerView = view;
+  try { localStorage.setItem('desk.readerView', view); } catch {}
+  render();
+}
+
+function openMergeModal() {
+  const existing = document.getElementById('merge-reports-dialog');
+  if (existing) existing.remove();
+  const candidates = reports.filter(r => !r.draft && r.status === 'ready');
+  const dialog = document.createElement('dialog');
+  dialog.id = 'merge-reports-dialog';
+  dialog.className = 'modal';
+  dialog.setAttribute('aria-labelledby', 'merge-reports-title');
+  dialog.innerHTML = `
+    <div class="modal-head">
+      <h2 id="merge-reports-title">Merge reports</h2>
+      <button type="button" class="close-red-btn" id="merge-close-btn" aria-label="Close">×</button>
+    </div>
+    <form class="modal-body" id="merge-reports-form">
+      <p style="margin:0 0 8px;font-size:14px;color:var(--muted)">Select two to ten reports to combine losslessly. Originals stay untouched.</p>
+      <div style="display:flex;flex-direction:column;gap:6px;max-height:220px;overflow:auto;margin-bottom:10px">
+        ${candidates.map(r => `<label style="display:flex;align-items:center;gap:8px;font-size:14px"><input type="checkbox" name="merge-id" value="${esc(r.id)}"><span>${esc(titleOf(r))}</span></label>`).join('')}
+      </div>
+      <input id="merge-title" class="modal-select" maxlength="90" placeholder="Optional merged title" style="width:100%;margin-bottom:10px" />
+      <div class="modal-controls-row">
+        <span></span>
+        <button type="submit" class="btn-primary" id="merge-submit-btn">Merge selected</button>
+      </div>
+    </form>
+  `;
+  dialog.querySelector('#merge-close-btn').onclick = () => dialog.close();
+  dialog.querySelector('#merge-reports-form').onsubmit = async (e) => {
+    e.preventDefault();
+    const ids = Array.from(dialog.querySelectorAll('input[name="merge-id"]:checked')).map(i => i.value);
+    if (ids.length < 2) { flash(new Error('Choose at least two reports to merge.')); return; }
+    const title = dialog.querySelector('#merge-title').value.trim();
+    const btn = dialog.querySelector('#merge-submit-btn');
+    btn.disabled = true;
+    try {
+      const res = await api('/api/reports/merge', {
+        method: 'POST',
+        body: JSON.stringify({ ids, ...(title ? { title } : {}) }),
+      });
+      dialog.close();
+      await refresh();
+      if (res?.report?.id) {
+        activeId = res.report.id;
+        render();
+      }
+    } catch (err) {
+      flash(err);
+      btn.disabled = false;
+    }
+  };
+  dialog.addEventListener('close', () => dialog.remove(), { once: true });
+  document.body.append(dialog);
+  dialog.showModal();
+}
+function visualReportHtml(report) {
+  if (!document.getElementById('visual-report-css')) {
+    const style = document.createElement('style');
+    style.id = 'visual-report-css';
+    style.textContent = VISUAL_REPORT_CSS;
+    document.head.append(style);
+  }
+  const html = renderVisualReport(specFromMarkdown(report.body, { title: titleOf(report) }), {
+    view: readerView === 'pdf' ? 'pdf' : 'report',
+    markdown: md => DOMPurify.sanitize(marked.parse(md)),
+    svg: markup => DOMPurify.sanitize(markup, { USE_PROFILES: { svg: true, svgFilters: false } }),
+  });
+  return DOMPurify.sanitize(html, { ADD_ATTR: ['data-action', 'data-view', 'data-tex', 'aria-pressed', 'loading', 'decoding'] });
+}
+
 function handleReportAction(act, report) {
+  if (act === 'visual') {
+    setReaderView(readerView === 'classic' ? 'report' : 'classic');
+    return;
+  }
+  if (act === 'promote') {
+    confirmAction({
+      title: 'Promote to project?',
+      message: `Turn "${titleOf(report)}" into a build project? The report stays as it is.`,
+      confirmLabel: 'Promote',
+      onConfirm: async () => {
+        const result = await api(`/api/reports/${encodeURIComponent(report.id)}/promote`, { method: 'POST', body: '{}' });
+        const where = { 'build-pipeline': 'Sent to Build Pipeline.', 'local-hub': 'Added to the Local Hub build queue.', simulated: 'Demo only: the project brief is ready.', none: 'Project brief ready. Set BUILD_PIPELINE_URL or LOCAL_HUB_DIR to send it on.' }[result.delivered] || 'Project brief ready.';
+        const note = document.getElementById('notice');
+        if (note) note.textContent = where;
+      },
+    });
+    return;
+  }
   if (act === 'download') {
     downloadMarkdown(report);
     return;
@@ -542,6 +640,8 @@ function renderReaderView() {
               <div class="more-wrap">
                 <button type="button" class="sq-btn" id="reader-more-btn" title="Report actions" aria-label="Report actions">${ICONS.more}</button>
                 <div class="more-menu drop-down" id="reader-more-menu" hidden>
+                  <button type="button" class="more-item" data-ract="visual">${readerView === 'classic' ? 'Visual report view' : 'Classic reader view'}</button>
+                  <button type="button" class="more-item" data-ract="promote">Promote to project</button>
                   <button type="button" class="more-item" data-ract="offline">Save offline / PDF</button>
                   <button type="button" class="more-item" data-ract="download">Share / Download copy</button>
                   <button type="button" class="more-item" data-ract="toggle-draft">${report.draft ? 'Publish from draft' : 'Turn into draft'}</button>
@@ -550,7 +650,7 @@ function renderReaderView() {
               </div>
             </div>
           </div>
-          ${sections.length ? `
+          ${sections.length && readerView === 'classic' ? `
             <nav class="toc-sticky" aria-label="Report sections">
               ${sections.map(s => `<a class="toc-chip" href="#${esc(s.id)}">${esc(s.title)}</a>`).join('')}
               ${evidence ? `<a class="toc-chip" href="#sources-evidence">Sources &amp; evidence</a>` : ''}
@@ -562,7 +662,7 @@ function renderReaderView() {
       <main class="reader-article">
         <div id="notice" class="notice" role="status"></div>
         <article class="report-paper">
-          ${leadCharts.length ? `
+          ${leadCharts.length && readerView === 'classic' ? `
             <section class="lead-charts-block" id="lead-charts" aria-label="Key visual charts">
               <div class="lead-charts-head">
                 <span class="evidence-badge">Key visuals</span>
@@ -570,8 +670,9 @@ function renderReaderView() {
               <div class="lead-charts-grid">${leadCharts.map(svg => `<figure class="lead-chart-fig">${DOMPurify.sanitize(svg, { USE_PROFILES: { svg: true, svgFilters: false } })}</figure>`).join('')}</div>
             </section>
           ` : ''}
-          <div class="markdown" id="report-body">${renderMarkdownWithIds(body)}</div>
-          <section class="evidence-box" id="sources-evidence" aria-label="Sources and evidence">
+          ${readerView === 'classic' ? '' : `<div class="visual-report-host" id="visual-report-host">${visualReportHtml(report)}</div>`}
+          <div class="markdown" id="report-body" ${readerView === 'classic' ? '' : 'hidden'}>${renderMarkdownWithIds(body)}</div>
+          <section class="evidence-box" id="sources-evidence" aria-label="Sources and evidence" ${readerView === 'classic' ? '' : 'hidden'}>
             <div class="evidence-head">
               <h3>Sources &amp; evidence</h3>
               <span class="evidence-badge">Verified boundary</span>
@@ -668,6 +769,9 @@ function renderReaderView() {
     const menu = $('#reader-more-menu');
     menu.hidden = !menu.hidden;
   };
+  $('#visual-report-host')?.addEventListener('click', event => {
+    if (event.target.closest('[data-action="toggle-report-view"]')) setReaderView(nextView(readerView === 'pdf' ? 'pdf' : 'report'));
+  });
   document.querySelectorAll('[data-ract]').forEach(btn => btn.onclick = () => {
     $('#reader-more-menu').hidden = true;
     handleReportAction(btn.dataset.ract, report);
