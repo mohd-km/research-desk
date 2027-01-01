@@ -11,6 +11,9 @@ import { complete, routeTier, researchPrompt } from './engine.js';
 import { samples } from './samples.js';
 import { answerThread, assertScopeKey, cleanAttachments, createThreadStopController, latestEntry, normalizeNode, normalizeTier, replyContext, threadEntries } from './thread.js';
 import { normalizeTopic, topicSuggestions } from '../frontend/view-model.js';
+import { mergeReports, promoteToProject, verifyLossless } from '../frontend/report-merge.js';
+import { specFromMarkdown } from '../frontend/visual-report.js';
+import { deliverPromotion } from './promote.js';
 
 const threadStopper = createThreadStopController();
 
@@ -331,6 +334,39 @@ app.delete('/api/reports/:id/thread', wrap(async (req, res) => {
     report.thread = [];
     return store.save(report);
   }));
+}));
+
+// Lossless merge: originals stay untouched; the merged report is a new report.
+app.post('/api/reports/merge', wrap(async (req, res) => {
+  const { ids, title } = req.body || {};
+  if (!Array.isArray(ids) || ids.length < 2 || ids.length > 10 || new Set(ids).size !== ids.length) {
+    throw Error('Choose two to ten different reports to merge');
+  }
+  if (title !== undefined && (typeof title !== 'string' || title.length > 90)) throw Error('Title must be under 90 characters');
+  const reports = await Promise.all(ids.map(id => store.get(id)));
+  const merged = mergeReports(reports, { title: title?.trim() || undefined });
+  const check = verifyLossless(reports, merged.body);
+  if (!check.ok) throw Error('Merge would lose content, so it was stopped');
+  const now = Date.now();
+  const report = {
+    id: randomUUID(), title: merged.title, topic: normalizeTopic(merged.topic), draft: false, body: merged.body,
+    status: 'ready', pinned: false, createdAt: now, updatedAt: now, thread: merged.thread, mergedFrom: merged.mergedFrom,
+  };
+  await store.save(report);
+  res.status(201).json({ report, stats: merged.stats });
+}));
+
+app.get('/api/reports/:id/spec', wrap(async (req, res) => {
+  const report = await store.get(req.params.id);
+  res.json(specFromMarkdown(report.body, { title: report.title }));
+}));
+
+app.post('/api/reports/:id/promote', wrap(async (req, res) => {
+  const report = await store.get(req.params.id);
+  const payload = promoteToProject(report);
+  const result = await deliverPromotion(payload, { demo });
+  await store.mutate(report.id, current => store.save({ ...current, promotedAt: Date.now(), promotedTo: result.delivered }));
+  res.json(result);
 }));
 
 app.use(express.static(path.resolve('dist')));
